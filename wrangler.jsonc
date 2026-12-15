@@ -10,5 +10,12 @@
   },
   "main": "./worker.js",
   "workers_dev": true,
-  "preview_urls": false
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "italiano-db",
+      "database_id": "c3da8217-bf06-433a-8b27-803d7ee74787"
+    }
+  ]
 }
