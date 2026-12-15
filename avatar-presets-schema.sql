@@ -22,3 +22,14 @@ CREATE TABLE IF NOT EXISTS avatar_preset_code_items (
 CREATE TABLE IF NOT EXISTS avatar_preset_settings (
   name TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
 );
+-- A separate table avoids exposing new personalized images in older deployments.
+-- Join to a single verified Telegram ID; never use a display handle as proof of identity.
+CREATE TABLE IF NOT EXISTS avatar_private_presets (
+  id TEXT PRIMARY KEY CHECK(id GLOB 'private-*'), character TEXT NOT NULL,
+  outfit TEXT NOT NULL, image TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS avatar_private_preset_access (
+  preset_id TEXT PRIMARY KEY REFERENCES avatar_private_presets(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_avatar_private_preset_access_user ON avatar_private_preset_access(user_id);

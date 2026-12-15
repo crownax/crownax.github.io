@@ -11,7 +11,21 @@ const presetImageOk=image=>typeof image==="string"&&image.length<=100000&&/^data
 const settingMissing=error=>/no such table:\s*(?:main\.)?avatar_preset_settings\b/i.test(String(error));
 const anyTelegramPreset="EXISTS (SELECT 1 FROM avatar_preset_settings WHERE name='all-telegram-users' AND enabled=1)";
 const grantedPreset="EXISTS (SELECT 1 FROM avatar_preset_access a WHERE a.preset_id=p.id AND a.user_id=?)";
+const privatePresetPrefix="private-";
+const privateTablesMissing=error=>/no such table:\s*(?:main\.)?avatar_private_preset(?:s|_access)\b/i.test(String(error));
+async function privatePresetForAccount(db,account,id){
+  try{
+    return await db.prepare("SELECT p.image FROM avatar_private_presets p JOIN avatar_private_preset_access a ON p.id=a.preset_id WHERE a.user_id=? AND p.id=?").bind(account,id).first();
+  }catch(error){if(!privateTablesMissing(error))throw error;return null;}
+}
+async function privatePresetListForAccount(db,account){
+  try{
+    const rows=await db.prepare("SELECT p.id,p.character,p.outfit FROM avatar_private_presets p JOIN avatar_private_preset_access a ON p.id=a.preset_id WHERE a.user_id=? ORDER BY p.sort_order,p.id LIMIT 24").bind(account).all();
+    return rows.results;
+  }catch(error){if(!privateTablesMissing(error))throw error;return [];}
+}
 async function presetForAccount(db,account,id){
+  if(id.startsWith(privatePresetPrefix))return privatePresetForAccount(db,account,id);
   try{
     return await db.prepare("SELECT p.image FROM avatar_presets p WHERE p.id=? AND ("+anyTelegramPreset+" OR "+grantedPreset+")").bind(id,account).first();
   }catch(error){
@@ -75,8 +89,8 @@ async function avatarPresetApi(req,url,db,account){
     return presetImageOk(asset?.image)?json({image:asset.image}):json({error:"Образ не найден"},404);
   }
   if(req.method==="GET"){
-    const rows=await presetListForAccount(db,account);
-    return json({presets:rows.results});
+    const [personal,standard]=await Promise.all([privatePresetListForAccount(db,account),presetListForAccount(db,account)]);
+    return json({presets:[...personal,...standard.results.filter(p=>!p.id.startsWith(privatePresetPrefix))],accountId:account});
   }
   if(req.method!=="POST")return json({error:"Метод не поддерживается"},405);
   let body;
@@ -97,7 +111,7 @@ if(url.pathname==="/api/avatar-presets"||url.pathname==="/api/avatar-preset-imag
   try{return await avatarPresetApi(req,url,db,u.id)}catch(error){
     if(!/no such table:\s*(?:main\.)?avatar_preset(?:s|_access)\b/i.test(String(error)))throw error;
     if(req.method!=="GET")return json({error:"Гардероб пока не подключён"},503);
-    return url.pathname==="/api/avatar-presets"?json({presets:[]}):json({error:"Образ не найден"},404);
+    return url.pathname==="/api/avatar-presets"?json({presets:[],accountId:u.id}):json({error:"Образ не найден"},404);
   }
 }
 await db.prepare("INSERT INTO users(id,name) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name").bind(u.id,u.name).run();

@@ -1140,8 +1140,17 @@ function avWardrobeActivation(state){
     finally{button.disabled=false}
   };
 }
+function avWardrobeIdentity(state,id){
+  if(typeof id!=="string"||!/^\d{1,20}$/.test(id))return;
+  var box=state.box.querySelector(".av-wardrobe-identity"),input=box.querySelector("input"),note=box.querySelector("[role=status]");
+  input.value=id;box.hidden=false;
+  box.querySelector("button").onclick=async function(){
+    try{await navigator.clipboard.writeText(id);note.textContent="ID скопирован."}
+    catch(error){input.focus();input.select();note.textContent="Выделен только номер. Скопируй его."}
+  };
+}
 async function avLoadWardrobe(state){
-  var data=await avPrivateRequest("avatar-presets");if(!state.box.isConnected)return;
+  var data=await avPrivateRequest("avatar-presets");if(!state.box.isConnected)return;avWardrobeIdentity(state,data.accountId);
   state.items=(Array.isArray(data.presets)?data.presets:[]).filter(function(p){return p&&typeof p.id==="string"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(p.id)&&typeof p.character==="string"&&typeof p.outfit==="string"});
   await avLoadSticker();if(!state.box.isConnected)return;
   var active=state.items.find(function(p){return p.id===avStickerId});
@@ -1153,7 +1162,7 @@ async function avLoadWardrobe(state){
   else avWardrobeActivation(state);
 }
 async function avMountWardrobe(box,bar){
-  box.innerHTML='<h2>Готовые 3D-образы</h2><p class="mut" style="margin:5px 0">Выбери персонажа и готовый комплект одежды. Загружать фотографии не нужно.</p><div class="av-character-row" role="group" aria-label="Персонажи"></div><div class="av-outfits" role="group" aria-label="Комплекты одежды"></div><p class="av-status mut" role="status">Загружаем гардероб…</p><button class="p av-wardrobe-save" type="button" disabled hidden>Сохранить образ</button><details class="av-wardrobe-activate" hidden><summary>Есть код доступа?</summary><form style="display:grid;gap:6px;margin-top:8px"><input aria-label="Код доступа к гардеробу" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"><button type="submit">Подключить гардероб</button></form></details><details class="av-vector-details"><summary>Обычный конструктор</summary><p class="mut">Чтобы показать обычный аватар вместо готового образа, переключи профиль.</p><button type="button" onclick="avUseVector()">Показать обычный аватар</button></details>';
+  box.innerHTML='<h2>Готовые 3D-образы</h2><p class="mut" style="margin:5px 0">Выбери персонажа и готовый комплект одежды. Загружать фотографии не нужно.</p><div class="av-character-row" role="group" aria-label="Персонажи"></div><div class="av-outfits" role="group" aria-label="Комплекты одежды"></div><p class="av-status mut" role="status">Загружаем гардероб…</p><button class="p av-wardrobe-save" type="button" disabled hidden>Сохранить образ</button><details class="av-wardrobe-activate" hidden><summary>Есть код доступа?</summary><form style="display:grid;gap:6px;margin-top:8px"><input aria-label="Код доступа к гардеробу" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"><button type="submit">Подключить гардероб</button></form></details><details class="av-wardrobe-identity" hidden><summary>Мой Telegram ID</summary><p class="mut">Номер нужен только для подключения персональных образов. Им можно поделиться без пароля или кода входа.</p><input aria-label="Твой Telegram ID" readonly style="width:100%;margin-bottom:6px"><button type="button">Скопировать ID</button><small class="mut" role="status"></small></details><details class="av-vector-details"><summary>Обычный конструктор</summary><p class="mut">Чтобы показать обычный аватар вместо готового образа, переключи профиль.</p><button type="button" onclick="avUseVector()">Показать обычный аватар</button></details>';
   var state={box:box,person:box.querySelector(".av-character-row"),outfits:box.querySelector(".av-outfits"),status:box.querySelector(".av-status"),save:box.querySelector(".av-wardrobe-save"),details:box.querySelector(".av-vector-details"),items:[],images:new Map(),pending:new Map(),character:null,draft:null,busy:false,vector:false};
   avWardrobeState=state;
   var vector=document.createElement("div");while(bar.nextElementSibling)vector.appendChild(bar.nextElementSibling);vector.prepend(bar);state.details.appendChild(vector);
