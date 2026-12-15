@@ -563,7 +563,7 @@ function insertChar(ch){
 function play(t){
   var l=L();
   var w;
-  if(t==="pics")w=l.words.filter(function(x){return x.em});
+  if(t==="pics"){t="quiz";w=l.words;}
   else if(t==="sent")w=(l.sents||[]);
   else if(t==="dict")w=l.words.concat((l.sents||[]).map(function(s){return{it:s.it,ru:s.ru,isSent:true}}));
   else w=l.words;
@@ -669,7 +669,7 @@ function rGame(){
   if(P.t==="dict"){
     h+='<div class="card glass" style="cursor:default"><div class="lb">🎧 Диктант · Напишите услышанное</div>';
     h+='<div class="row" style="width:100%;max-width:300px;margin:8px 0"><button class="p" onclick="say(P.q[P.i].w.it,false)">🔊 Обычная</button><button onclick="say(P.q[P.i].w.it,true)">🐢 Медленно</button></div>';
-    h+='<div class="mut" style="margin-top:8px">Перевод: '+esc(c.w.ru)+'</div></div>';
+    h+=(r!==null?'<div class="mut" style="margin-top:8px">Перевод: '+esc(c.w.ru)+'</div>':'')+'</div>';
     if(r===null){
       h+='<div class="chars">'+["à","è","é","ì","ò","ù","’"].map(function(ch){
         return '<button type="button" onclick="insertChar(\''+ch+'\')">'+ch+'</button>';
@@ -688,7 +688,7 @@ function rGame(){
     hn="Первое слово: «"+P.tk[0]+"». Всего слов: "+P.tk.length+".";
   }else{
     var pr=c.side==="em"?'<div style="font-size:74px;line-height:1.1">'+esc(c.w.em)+'</div>':'<div class="t">'+esc(c.side==="it"?c.w.it:c.w.ru)+'</div>';
-    var trLine=(c.side==="it"&&c.w.tr)?'<div class="tr">['+esc(c.w.tr)+']</div>':'';
+    var trLine=(r!==null&&c.side==="it"&&c.w.tr)?'<div class="tr">['+esc(c.w.tr)+']</div>':'';
     h+='<div class="card glass" style="cursor:default"><div class="lb">'+(c.side==="em"?"🖼 Назовите по-итальянски":c.side==="it"?"Переведите на русский":"Переведите на итальянский")+'</div>'+pr+trLine+'</div>';
     if(P.hard){
       if(r===null&&c.side!=="it"){
@@ -776,7 +776,7 @@ function render(){
     h+='<button class="p" style="width:100%;margin-bottom:8px" onclick="start()"'+dis+'>🃏 Учить карточки ('+l.words.length+')</button>';
     h+='<div class="grid2">';
     h+='<button onclick="play(\'quiz\')"'+dis+'>🔤 Тест</button>';
-    h+='<button onclick="play(\'pics\')">🖼 Картинки</button>';
+    h+='<button onclick="play(\'pics\')">Доп. тест</button>';
     h+='<button onclick="play(\'dict\')"'+dis+'>🎧 Диктант</button>';
     h+='<button onclick="play(\'sent\')">🧩 Фразы</button>';
     h+='</div>';
@@ -817,8 +817,8 @@ function render(){
     }
     var c=S.q[0],w=c.w,front=c.side==="it"?w.it:w.ru,back=c.side==="it"?w.ru:w.it;
     var h='<div class="row" style="margin-bottom:12px"><button class="l" style="flex:0 0 auto" onclick="go(\''+(S.isGlobal?'home':'lesson')+'\')">← Выйти</button><span class="mut" style="text-align:right">Выучено '+S.known+' из '+S.n+'</span></div><div class="bar"><i style="width:'+(S.known/S.n*100)+'%"></i></div>';
-    h+='<div class="card glass" onclick="'+(S.flip?'':'flip()')+'"><div class="lb">'+(c.side==="it"?"Итальянский":"Русский")+'</div><div class="t">'+(c.side==="it"&&w.em?esc(w.em)+' ':'')+esc(front)+'</div>';
-    if(c.side==="it"&&w.tr)h+='<div class="tr">['+esc(w.tr)+']</div>';
+    h+='<div class="card glass" onclick="'+(S.flip?'':'flip()')+'"><div class="lb">'+(c.side==="it"?"Итальянский":"Русский")+'</div><div class="t">'+esc(front)+'</div>';
+    if(S.flip&&c.side==="it"&&w.tr)h+='<div class="tr">['+esc(w.tr)+']</div>';
     if(S.flip){
       h+='<hr style="width:60%;border:0;border-top:1px solid var(--glass-border);margin:20px 0"><div class="lb">'+(c.side==="it"?"Русский":"Итальянский")+'</div><div class="t">'+(w.em?esc(w.em)+' ':'')+esc(back)+'</div>';
       if(c.side==="ru"&&w.tr)h+='<div class="tr">['+esc(w.tr)+']</div>';
@@ -896,6 +896,13 @@ var audioRequest=0;say=function(t,slow){var n=++audioRequest;try{var engine=wind
 var beforeIntroRender=render;render=function(){if(view==="intro"){var l=L(),w=l&&l.words[gIntroIndex];if(!w){go("lesson");return}beforeIntroRenderNavHide();app.innerHTML='<button class="l" onclick="go(\'lesson\')">← К уроку</button><h2>Знакомство со словами</h2><p class="mut">'+(gIntroIndex+1)+' из '+l.words.length+'</p><div class="bar"><i style="width:'+((gIntroIndex+1)/l.words.length*100)+'%"></i></div><div class="glass card" style="cursor:default"><div class="lb">НОВОЕ СЛОВО</div><div class="t">'+esc(w.it)+'</div><p style="font-size:23px">'+esc(w.ru)+'</p><button onclick="say(L().words[gIntroIndex].it)">🔊 Послушать</button><button onclick="say(L().words[gIntroIndex].it,true)">Медленно</button></div><button class="p" style="width:100%" onclick="gIntroNext()">Понятно, дальше →</button>';return}
 beforeIntroRender();if(view==="lesson"){var l=L();if(!l)return;var controls=Array.from(app.querySelectorAll("button")).filter(function(b){var o=b.getAttribute("onclick")||"";return o==="start()"||o.startsWith("play(")});var seg=app.querySelector(".seg");var list=app.querySelector("h2");if(seg&&list){var section=document.createElement("section");section.className="glass";section.style.cssText="padding:14px;margin:12px 0";section.innerHTML='<h2>1. Сначала познакомься со словами</h2><p class="mut">Прочитай перевод и послушай произношение. Потом переходи к тренировке.</p><button class="p" style="width:100%" onclick="gIntro()">'+(gReady()?"Посмотреть слова ещё раз":"Начать знакомство")+'</button>';seg.before(section);var header=list.closest(".row")||list;var end=Array.from(app.children).find(function(e){return e.tagName==="H2"&&e.textContent.includes("Фразы")});if(header.parentNode===app){var group=document.createElement("div");group.style.margin="12px 0";var node=header;while(node&&node!==end){var next=node.nextSibling;group.appendChild(node);node=next}section.after(group)}var title=document.createElement("h2");title.textContent="2. Тренировка";seg.before(title);controls.forEach(function(b){if(!gReady())b.disabled=true;if(b.getAttribute("onclick")==="start()")b.textContent="Карточки · проверка знаний ("+l.words.length+")"})}}};
 function beforeIntroRenderNavHide(){var n=document.getElementById("g-nav");if(n)n.style.display="none"}
+
+
+function gTodayNew(){var d=D.newWordsByDay||(D.newWordsByDay={});return d[gDate()]||(d[gDate()]={})}
+var gIntroNextBase=gIntroNext;gIntroNext=function(){var l=L(),w=l&&l.words[gIntroIndex];if(!w)return;var k=gWordKey(w),daily=gTodayNew();if(!gSeen()[k]&&!w.lv&&!w.due){if(Object.keys(daily).length>=10){toast("Цель новых слов на сегодня выполнена.");go("lesson");return}daily[k]=true}gIntroNextBase()};
+var gIntroBase=gIntro;gIntro=function(){var l=L();if(!l||!l.words.length)return;var idx=l.words.findIndex(function(w){return !gSeen()[gWordKey(w)]&&!w.lv&&!w.due});if(idx>=0&&Object.keys(gTodayNew()).length>=10){toast("На сегодня достаточно новых слов. Повтори знакомые.");return}gIntroBase();if(idx>=0){gIntroIndex=idx;render()}};
+startReview=function(){var due=dueWords();if(!due.length){toast("Пока нет слов на повторение");return}start(due.slice(0,10),"Повторение · до 10 слов")};
+var gRenderBudget=render;render=function(){gRenderBudget();if(view==="home"){var h=app.querySelector(".g-hero");if(h){var p=document.createElement("p");p.style.cssText="font-size:13px;margin:10px 0 0";p.textContent="Новые слова сегодня: "+Object.keys(gTodayNew()).length+" / 10";h.appendChild(p)}var b=app.querySelector(".grid2 button b");if(b)b.textContent=Math.min(10,dueWords().length)}};
 
 load(function(){
   gSeedBook();
