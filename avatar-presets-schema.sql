@@ -18,3 +18,7 @@ CREATE TABLE IF NOT EXISTS avatar_preset_code_items (
   preset_id TEXT NOT NULL REFERENCES avatar_presets(id) ON DELETE CASCADE,
   PRIMARY KEY (code_hash,preset_id)
 );
+-- Opt in only after confirming audience. Missing row/table is private-grant-only.
+CREATE TABLE IF NOT EXISTS avatar_preset_settings (
+  name TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1))
+);

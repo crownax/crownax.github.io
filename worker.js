@@ -8,8 +8,26 @@ const json=(obj,status=200)=>Response.json(obj,{status,headers:{"Cache-Control":
 const presetPrefix="builtin:";
 const presetIdOk=id=>typeof id==="string"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(id);
 const presetImageOk=image=>typeof image==="string"&&image.length<=100000&&/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
+const settingMissing=error=>/no such table:\s*(?:main\.)?avatar_preset_settings\b/i.test(String(error));
+const anyTelegramPreset="EXISTS (SELECT 1 FROM avatar_preset_settings WHERE name='all-telegram-users' AND enabled=1)";
+const grantedPreset="EXISTS (SELECT 1 FROM avatar_preset_access a WHERE a.preset_id=p.id AND a.user_id=?)";
 async function presetForAccount(db,account,id){
-  return db.prepare("SELECT p.image FROM avatar_presets p JOIN avatar_preset_access a ON p.id=a.preset_id WHERE a.user_id=? AND p.id=?").bind(account,id).first();
+  try{
+    return await db.prepare("SELECT p.image FROM avatar_presets p WHERE p.id=? AND ("+anyTelegramPreset+" OR "+grantedPreset+")").bind(id,account).first();
+  }catch(error){
+    if(!settingMissing(error))throw error;
+    return db.prepare("SELECT p.image FROM avatar_presets p WHERE p.id=? AND "+grantedPreset).bind(id,account).first();
+  }
+}
+async function presetListForAccount(db,account){
+  const first="SELECT p.id,p.character,p.outfit FROM avatar_presets p WHERE ";
+  const last=" ORDER BY p.sort_order,p.id LIMIT 24";
+  try{
+    return await db.prepare(first+"("+anyTelegramPreset+" OR "+grantedPreset+")"+last).bind(account).all();
+  }catch(error){
+    if(!settingMissing(error))throw error;
+    return db.prepare(first+grantedPreset+last).bind(account).all();
+  }
 }
 async function stickerForAccount(db,account){
   const row=await db.prepare("SELECT image FROM stickers WHERE user_id=?").bind(account).first();
@@ -57,7 +75,7 @@ async function avatarPresetApi(req,url,db,account){
     return presetImageOk(asset?.image)?json({image:asset.image}):json({error:"Образ не найден"},404);
   }
   if(req.method==="GET"){
-    const rows=await db.prepare("SELECT p.id,p.character,p.outfit FROM avatar_presets p JOIN avatar_preset_access a ON p.id=a.preset_id WHERE a.user_id=? ORDER BY p.sort_order,p.id LIMIT 24").bind(account).all();
+    const rows=await presetListForAccount(db,account);
     return json({presets:rows.results});
   }
   if(req.method!=="POST")return json({error:"Метод не поддерживается"},405);
