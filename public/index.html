@@ -210,7 +210,7 @@ body{overflow-x:hidden}
 .g-hero{padding:18px;margin:12px 0}.g-hero h1{font-size:clamp(20px,5.6vw,27px);line-height:1.25;margin:8px 0}.g-hero p{margin:10px 0 14px;font-size:14px}.g-hero button{padding:11px 8px;font-size:14px}
 .g-stat{padding:13px}.g-stat b{font-size:18px}.g-week{gap:2px}.g-week span{width:25px;height:25px;line-height:25px}.g-week .mut{font-size:12px}.grid2{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.grid2 button{min-width:0;overflow-wrap:anywhere}
 @media(max-width:420px){html,body{font-size:14px}#app h1[style*="36px"]{font-size:30px!important}#app .row>div{min-width:0}.g-stat .mut{font-size:12px}.g-stat p{margin:10px 0 0}.g-stat button{font-size:13px}}
-</style></head>
+</style><style>button,input,textarea{max-width:100%}.card .t{overflow-wrap:anywhere;line-height:1.2}.g-nav{bottom:calc(8px + env(safe-area-inset-bottom,0px))}.g-nav button{min-height:44px}.row>*{min-width:0}.w{flex-wrap:wrap}.w .row{max-width:100%}@media(max-width:380px){.g-nav button{font-size:9px}.g-nav{width:calc(100% - 16px)}.card{padding:18px 12px}.seg button{font-size:11px;padding:8px 3px}}@media(orientation:landscape) and (max-height:500px){.g-nav{position:sticky;bottom:0;margin:0 auto;left:auto;transform:none}.card{min-height:130px}}</style></head>
 <body>
 <div id="app"></div>
 <div id="toast" class="toast"></div>
@@ -920,6 +920,23 @@ function gSeedNext(){var mods=[[9301,2,"Моя семья","Урок 25: при�
 var gSrsBase=markSRS;markSRS=function(w,ok){var now=Date.now();if(ok&&w.due>now&&w.lv>0){gSeen()[gWordKey(w)]=true;return}gSrsBase(w,ok)};
 function gDailyPractice(){var w=gUnique(allw().filter(gKnown)),due=w.filter(isDue),other=w.filter(function(x){return !isDue(x)}),pool=due.concat(shuffle(other)).slice(0,10);if(!pool.length){toast("Сначала познакомься с первыми словами");return}P={t:"quiz",lessonId:null,q:shuffle(pool).map(function(x,i){return{w:x,side:i%2?"ru":"it"}}),i:0,n:pool.length,ok:0,err:[],res:null,pool:w,hard:false};setQ();view="game";render()}
 var gNextRender=render;render=function(){gNextRender();if(view==="home"){var h=app.querySelector(".g-hero");if(h){var b=document.createElement("button");b.style.cssText="width:100%;margin-top:10px";b.textContent="Смешанная практика · знакомые слова";b.onclick=gDailyPractice;b.disabled=!allw().some(gKnown);h.after(b)}}};
+
+
+/* Two-way retrieval: every word has both directions, separated by other words. */
+function gRoundQueue(words){var a=shuffle(gUnique(words)),q=[],b=shuffle(a);if(a.length>1&&gWordKey(a[a.length-1])===gWordKey(b[0]))b.push(b.shift());var directions=new Map();a.forEach(function(w,i){var side=i%2?"ru":"it";directions.set(gWordKey(w),side);q.push({w:w,side:side,firstTry:true})});b.forEach(function(w){q.push({w:w,side:directions.get(gWordKey(w))==="it"?"ru":"it",firstTry:true})});return q}
+function gTwoWayCards(words,title,lessonId){var w=gUnique(words);if(!w.length){toast("Сначала познакомься со словами");return}var q=gRoundQueue(w);S={title:title,isGlobal:lessonId==null,lessonId:lessonId,q:q,n:q.length,known:0,flip:false,twoWay:true,stats:{}};view="study";render();if(S.q[0].side==="it")say(S.q[0].w.it)}
+gSpiralCards=function(){var l=L();if(!l||!gReady())return;gTwoWayCards(gMix(l),"Два направления · закрепление",l.id)};
+startReview=function(){var w=gUnique(dueWords()).slice(0,10);gTwoWayCards(w,"Повторение знакомых слов",null)};
+function gTwoWayQuiz(w,pool,id){w=gUnique(w);if(!w.length)return;var q=gRoundQueue(w);P={t:"quiz",lessonId:id,q:q,i:0,n:q.length,ok:0,err:[],res:null,pool:gUnique(pool),hard:false,twoWay:true,stats:{}};setQ();view="game";render()}
+gSpiralTest=function(){var l=L();if(!l||!gReady())return;var w=gMix(l);gTwoWayQuiz(w,w,l.id)};
+gDailyPractice=function(){var w=gUnique(allw().filter(gKnown)),due=w.filter(isDue),other=w.filter(function(x){return !isDue(x)}),pool=due.concat(shuffle(other)).slice(0,10);if(!pool.length){toast("Сначала познакомься с первыми словами");return}gTwoWayQuiz(pool,w,null)};
+function gTrackPair(st,w,side,ok){var k=gWordKey(w),v=st[k]||(st[k]={w:w,it:false,ru:false,mistake:false});if(ok)v[side]=true;else{v.mistake=true;v[side]=false}return v}
+function gFinishPairs(st){Object.keys(st).forEach(function(k){var v=st[k];markSRS(v.w,!!(v.it&&v.ru&&!v.mistake))})}
+var gPairAnswer=answer;answer=function(ok){if(!S||!S.twoWay){gPairAnswer(ok);return}if(!S.flip||!S.q.length)return;var c=S.q.shift();gTrackPair(S.stats,c.w,c.side,ok);if(ok){S.known++;if(c.firstTry)addXP(2)}else{c.firstTry=false;S.q.push(c)}S.flip=false;if(!S.q.length){gFinishPairs(S.stats);if(S.lessonId)D.completed[S.lessonId]=(D.completed[S.lessonId]||0)+1;addXP(15);gComplete();gMicio("Bravissimo! Оба направления пройдены!")}else save();render();if(S.q.length&&S.q[0].side==="it")say(S.q[0].w.it)};
+var gPairFin=fin;fin=function(ok){if(!P||!P.twoWay){gPairFin(ok);return}if(P.res!==null||P.i>=P.q.length)return;var c=P.q[P.i];gTrackPair(P.stats,c.w,c.side,ok);if(ok){P.ok++;addXP(2)}else P.err.push(c);P.res=ok;P.combo=ok?(P.combo||0)+1:0;save();render();if(P.combo&&P.combo%5===0)gMicio("Ottimo! "+P.combo+" верных подряд")};
+var gPairNext=nxt;nxt=function(){if(P&&P.twoWay&&P.res!==null&&P.i===P.q.length-1)gFinishPairs(P.stats);gPairNext()};
+var gPairAgain=again;again=function(){if(!P||!P.twoWay){gPairAgain();return}var w=gUnique(P.err.map(function(x){return x.w}));gTwoWayQuiz(w,P.pool,P.lessonId)};
+var gPairRender=render;render=function(){gPairRender();if(view==="study"&&S&&S.twoWay){var label=app.querySelector(".row .mut");if(label)label.textContent="Ответов: "+S.known+" / "+S.n;if(!S.q.length){var p=app.querySelector(".badge.xp");if(p)p.textContent="+15 XP бонус";var b=Array.from(app.querySelectorAll("button")).find(function(x){return x.getAttribute("onclick")==="start()"});if(b){b.onclick=function(){gTwoWayCards(Object.values(S.stats).map(function(x){return x.w}),S.title,S.lessonId)};b.removeAttribute("onclick");b.onclick=function(){gTwoWayCards(Object.values(S.stats).map(function(x){return x.w}),S.title,S.lessonId)}}}else{var c=S.q[0];var label2=app.querySelector(".card .lb");if(label2)label2.textContent=c.side==="ru"?"РУССКИЙ → ИТАЛЬЯНСКИЙ":"ИТАЛЬЯНСКИЙ → РУССКИЙ";Array.from(app.querySelectorAll("button")).forEach(function(b){if(b.getAttribute("onclick")==="answer(true)")b.textContent="Знаю"})}}if(view==="game"&&P&&P.twoWay&&P.lessonId==null){Array.from(app.querySelectorAll("button")).forEach(function(b){if(b.getAttribute("onclick")==="go('lesson')"){b.setAttribute("onclick","go('home')");if(P.i>=P.q.length)b.textContent="На главную"}})}};
 
 load(function(){
   gSeedBook();
