@@ -21,6 +21,33 @@ async function stickerForAccount(db,account){
   const asset=await presetForAccount(db,account,id);
   return presetImageOk(asset?.image)?{image:asset.image,presetId:id}:{image:null,presetId:null};
 }
+const codeOk=value=>typeof value==="string"&&/^[a-f0-9]{32}$/.test(value);
+async function redeemAvatarCode(req,db,account){
+  if(req.method!=="POST")return json({error:"Метод не поддерживается"},405);
+  let body;
+  try{
+    if(Number(req.headers.get("content-length")||0)>256)return json({error:"Запрос слишком длинный"},413);
+    const raw=await req.text();if(raw.length>256)return json({error:"Запрос слишком длинный"},413);
+    body=JSON.parse(raw);
+  }catch{return json({error:"Неверный запрос"},400)}
+  const code=typeof body?.code==="string"?body.code.trim().toLowerCase():null;
+  if(!codeOk(code))return json({error:"Проверь код: нужно 32 символа"},400);
+  const bytes=new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(code)));
+  const hash=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+  const nonce=crypto.randomUUID();
+  const statements=[
+    db.prepare("UPDATE avatar_preset_codes SET redeemed_by=?,claim_nonce=? WHERE code_hash=? AND expires_at>? AND redeemed_by IS NULL AND EXISTS (SELECT 1 FROM avatar_preset_code_items ci JOIN avatar_presets p ON p.id=ci.preset_id WHERE ci.code_hash=avatar_preset_codes.code_hash) RETURNING code_hash").bind(account,nonce,hash,Date.now()),
+    db.prepare("INSERT OR IGNORE INTO avatar_preset_access(user_id,preset_id) SELECT ?,i.preset_id FROM avatar_preset_code_items i JOIN avatar_preset_codes c ON c.code_hash=i.code_hash JOIN avatar_presets p ON p.id=i.preset_id WHERE i.code_hash=? AND c.redeemed_by=? AND c.claim_nonce=?").bind(account,hash,account,nonce)
+  ];
+  try{
+    const results=await db.batch(statements);
+    if(results[0].results?.length!==1)return json({error:"Код недействителен, уже использован или истёк"},404);
+    return json({ok:true});
+  }catch(error){
+    if(/no such table:\s*(?:main\.)?avatar_preset_(?:codes|code_items|access)\b/i.test(String(error)))return json({error:"Активация пока недоступна"},503);
+    throw error;
+  }
+}
 async function avatarPresetApi(req,url,db,account){
   if(url.pathname==="/api/avatar-preset-image"){
     if(req.method!=="GET")return json({error:"Метод не поддерживается"},405);
@@ -47,6 +74,7 @@ async function avatarPresetApi(req,url,db,account){
   return json({image:asset.image,presetId:id});
 }
 export default {async fetch(req,env){const url=new URL(req.url);if(!url.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);if(!env.DB||!env.BOT_TOKEN)return json({error:"Сервер друзей ещё не настроен"},503);const u=await auth(req,env.BOT_TOKEN);if(!u)return json({error:"Открой приложение через Telegram"},401);const db=env.DB;try{
+if(url.pathname==="/api/avatar-preset-redeem")return await redeemAvatarCode(req,db,u.id);
 if(url.pathname==="/api/avatar-presets"||url.pathname==="/api/avatar-preset-image"){
   try{return await avatarPresetApi(req,url,db,u.id)}catch(error){
     if(!/no such table:\s*(?:main\.)?avatar_preset(?:s|_access)\b/i.test(String(error)))throw error;

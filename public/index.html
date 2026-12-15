@@ -221,7 +221,7 @@ body{overflow-x:hidden}
 .av-outfits button{width:100%;min-width:0;padding:7px;text-align:center;overflow-wrap:anywhere}
 .av-outfits .av-thumb{height:94px;display:grid;place-items:center}
 .av-outfits img{max-height:94px!important}.av-wardrobe-save{width:100%;margin-top:5px}
-.av-wardrobe details{margin-top:12px}.av-wardrobe summary{cursor:pointer}
+.av-wardrobe [hidden]{display:none!important}.av-wardrobe details{margin-top:12px}.av-wardrobe summary{cursor:pointer}
 </style>
 </head>
 <body>
@@ -1123,22 +1123,43 @@ async function avUseVector(){
     avRefresh();toast("Конструктор активен");
   }catch(e){toast(e.message)}
 }
+function avWardrobeActivation(state){
+  var box=state.box.querySelector(".av-wardrobe-activate");
+  box.hidden=false;
+  box.querySelector("form").onsubmit=async function(event){
+    event.preventDefault();
+    var form=event.currentTarget,button=form.querySelector("button"),input=form.querySelector("input");
+    if(button.disabled)return;
+    var code=input.value.trim();if(!/^[a-fA-F0-9]{32}$/.test(code)){avWardrobeStatus(state,"Проверь код: нужно 32 символа.");return}
+    button.disabled=true;avWardrobeStatus(state,"Подключаем гардероб…");
+    try{
+      await avPrivateRequest("avatar-preset-redeem",{code:code});input.value="";
+      await avLoadWardrobe(state);
+      if(state.box.isConnected&&state.items.length)toast("Гардероб подключён");
+    }catch(error){avWardrobeStatus(state,error.message)}
+    finally{button.disabled=false}
+  };
+}
+async function avLoadWardrobe(state){
+  var data=await avPrivateRequest("avatar-presets");if(!state.box.isConnected)return;
+  state.items=(Array.isArray(data.presets)?data.presets:[]).filter(function(p){return p&&typeof p.id==="string"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(p.id)&&typeof p.character==="string"&&typeof p.outfit==="string"});
+  await avLoadSticker();if(!state.box.isConnected)return;
+  var active=state.items.find(function(p){return p.id===avStickerId});
+  state.character=active?active.character:(state.items[0]||{}).character;
+  avWardrobeStatus(state,state.items.length?"Выбери комплект, чтобы примерить.":"Готовые образы пока недоступны для этого аккаунта.");
+  avWardrobeControls(state);
+  state.save.hidden=!state.items.length;
+  if(state.items.length){var activation=state.box.querySelector(".av-wardrobe-activate");activation.open=false;activation.hidden=true;}
+  else avWardrobeActivation(state);
+}
 async function avMountWardrobe(box,bar){
-  box.innerHTML='<h2>Готовые 3D-образы</h2><p class="mut" style="margin:5px 0">Выбери персонажа и готовый комплект одежды. Загружать фотографии не нужно.</p><div class="av-character-row" role="group" aria-label="Персонажи"></div><div class="av-outfits" role="group" aria-label="Комплекты одежды"></div><p class="av-status mut" role="status">Загружаем гардероб…</p><button class="p av-wardrobe-save" type="button" disabled>Сохранить образ</button><details><summary>Обычный конструктор</summary><p class="mut">Чтобы показать обычный аватар вместо готового образа, переключи профиль.</p><button type="button" onclick="avUseVector()">Показать обычный аватар</button></details>';
-  var state={box:box,person:box.querySelector(".av-character-row"),outfits:box.querySelector(".av-outfits"),status:box.querySelector(".av-status"),save:box.querySelector(".av-wardrobe-save"),details:box.querySelector("details"),items:[],images:new Map(),pending:new Map(),character:null,draft:null,busy:false,vector:false};
+  box.innerHTML='<h2>Готовые 3D-образы</h2><p class="mut" style="margin:5px 0">Выбери персонажа и готовый комплект одежды. Загружать фотографии не нужно.</p><div class="av-character-row" role="group" aria-label="Персонажи"></div><div class="av-outfits" role="group" aria-label="Комплекты одежды"></div><p class="av-status mut" role="status">Загружаем гардероб…</p><button class="p av-wardrobe-save" type="button" disabled hidden>Сохранить образ</button><details class="av-wardrobe-activate" hidden><summary>Есть код доступа?</summary><form style="display:grid;gap:6px;margin-top:8px"><input aria-label="Код доступа к гардеробу" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32"><button type="submit">Подключить гардероб</button></form></details><details class="av-vector-details"><summary>Обычный конструктор</summary><p class="mut">Чтобы показать обычный аватар вместо готового образа, переключи профиль.</p><button type="button" onclick="avUseVector()">Показать обычный аватар</button></details>';
+  var state={box:box,person:box.querySelector(".av-character-row"),outfits:box.querySelector(".av-outfits"),status:box.querySelector(".av-status"),save:box.querySelector(".av-wardrobe-save"),details:box.querySelector(".av-vector-details"),items:[],images:new Map(),pending:new Map(),character:null,draft:null,busy:false,vector:false};
   avWardrobeState=state;
   var vector=document.createElement("div");while(bar.nextElementSibling)vector.appendChild(bar.nextElementSibling);vector.prepend(bar);state.details.appendChild(vector);
   state.details.ontoggle=function(){if(state.details.open&&!state.busy){state.vector=true;state.draft=null;avWardrobePreview();avWardrobeButtons(state)}else if(!state.draft){state.vector=false;avWardrobePreview()}};
   state.save.onclick=function(){avSavePreset(state)};
-  try{
-    var data=await avPrivateRequest("avatar-presets");if(!box.isConnected)return;
-    state.items=(Array.isArray(data.presets)?data.presets:[]).filter(function(p){return p&&typeof p.id==="string"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(p.id)&&typeof p.character==="string"&&typeof p.outfit==="string"});
-    await avLoadSticker();if(!box.isConnected)return;
-    var active=state.items.find(function(p){return p.id===avStickerId});
-    state.character=active?active.character:(state.items[0]||{}).character;
-    avWardrobeStatus(state,state.items.length?"Выбери комплект, чтобы примерить.":"Готовые образы пока недоступны для этого аккаунта.");
-    avWardrobeControls(state);
-  }catch(e){avWardrobeStatus(state,e.message)}
+  try{await avLoadWardrobe(state)}catch(e){avWardrobeStatus(state,e.message)}
 }
 var avStickerRefresh=avRefresh;avRefresh=function(){avStickerRefresh();avWardrobePreview()};
 var avStickerRender=render;render=function(){
