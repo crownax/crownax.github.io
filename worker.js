@@ -1,3 +1,4 @@
+import {serveItalianAudio} from "./audio-route.js";
 
 const enc=new TextEncoder();
 async function hmac(key,msg){const k=await crypto.subtle.importKey("raw",key,{name:"HMAC",hash:"SHA-256"},false,["sign"]);return new Uint8Array(await crypto.subtle.sign("HMAC",k,enc.encode(msg)))}
@@ -114,7 +115,7 @@ function friendStreak(activeDays,today){
   while(index<=366&&history.has(new Date(when-index*period).toISOString().slice(0,10))){count++;index++}
   return count;
 }
-export default {async fetch(req,env){const url=new URL(req.url);if(!url.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);if(!env.DB||!env.BOT_TOKEN)return json({error:"Сервер друзей ещё не настроен"},503);const u=await auth(req,env.BOT_TOKEN);if(!u)return json({error:"Открой приложение через Telegram"},401);const db=env.DB;try{
+export default {async fetch(req,env){const url=new URL(req.url);if(url.pathname.startsWith("/api/audio/"))return serveItalianAudio(req,env,url);if(!url.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);if(!env.DB||!env.BOT_TOKEN)return json({error:"Сервер друзей ещё не настроен"},503);const u=await auth(req,env.BOT_TOKEN);if(!u)return json({error:"Открой приложение через Telegram"},401);const db=env.DB;try{
 if(url.pathname==="/api/avatar-preset-redeem")return await redeemAvatarCode(req,db,u.id);
 if(url.pathname==="/api/avatar-presets"||url.pathname==="/api/avatar-preset-image"){
   try{return await avatarPresetApi(req,url,db,u.id)}catch(error){
