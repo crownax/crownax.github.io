@@ -262,18 +262,28 @@ button.x .ita-sticker{vertical-align:-.14em}
 .g-week span.done .ita-sticker{width:16px;height:16px;vertical-align:-.27em}
 </style>
 <style>
-/* Subtle touch depth without shifting the layout, plus a short card turn. */
-button{touch-action:manipulation}
-button:active:not(:disabled){transform:translateY(2px) scale(.978);box-shadow:inset 0 2px 6px #00000025}
+/* Touch feedback and an actual two-sided study card. */
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:active:not(:disabled),button.g-learning-pressed:not(:disabled){transform:translateY(4px) scale(.955);box-shadow:inset 0 3px 8px #00000048;filter:brightness(.91)}
 button:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
-.g-study-card{transition:transform .19s cubic-bezier(.15,.75,.32,1),box-shadow .19s ease;cursor:default}
-.g-study-card:has(.g-study-tap:active){transform:perspective(720px) rotateX(3deg) translateY(3px) scale(.983);box-shadow:inset 0 3px 9px #00000024}
-.g-study-tap,.g-study-tap:active:not(:disabled){position:absolute;inset:0;z-index:1;width:100%;height:100%;padding:0;border:0;border-radius:inherit;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;transform:none}
+.card.g-study-card{display:block;padding:0;overflow:visible;perspective:920px;border-radius:20px;cursor:default}
+.g-study-rotor{display:grid;min-height:inherit;transform-style:preserve-3d;-webkit-transform-style:preserve-3d;transition:transform .19s cubic-bezier(.15,.75,.32,1);border-radius:inherit}
+.g-study-face{grid-area:1/1;min-width:0;min-height:inherit;padding:25px 20px;display:flex;flex-direction:column;justify-content:center;align-items:center;border-radius:inherit;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.g-study-front{transform:rotateY(0deg) translateZ(1px)}
+.g-study-reveal{transform:rotateY(180deg) translateZ(1px);background:var(--glass-strong);outline:none}
+.g-study-reveal .g-study-prompt{margin-top:14px;max-width:100%;overflow-wrap:anywhere}
+.g-study-turned .g-study-rotor{transform:rotateY(180deg)}
+.g-study-turn .g-study-rotor{animation:g-study-turn .44s cubic-bezier(.38,.09,.26,1) both}
+@keyframes g-study-turn{0%{transform:translateY(4px) scale(.96) rotateY(0deg)}100%{transform:translateY(0) scale(1) rotateY(180deg)}}
+.g-study-tap,.g-study-tap:active:not(:disabled),.g-study-tap.g-learning-pressed:not(:disabled){position:absolute;inset:0;z-index:1;width:100%;height:100%;padding:0;border:0;border-radius:inherit;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;transform:none;filter:none}
 .g-study-tap:focus-visible{outline-offset:-4px}
-.g-study-turn{animation:g-study-turn .24s cubic-bezier(.15,.8,.25,1) both;transform-origin:center}
-.g-study-reveal{max-width:100%;outline:none}
-@keyframes g-study-turn{0%{transform:perspective(720px) rotateX(-13deg) translateY(3px) scale(.983)}100%{transform:perspective(720px) rotateX(0) translateY(0) scale(1)}}
-@media(prefers-reduced-motion:reduce){.g-study-turn{animation:none}.g-study-card:has(.g-study-tap:active),button:active:not(:disabled){transform:none}}
+.g-study-tap:active+.g-study-rotor,.g-study-tap.g-learning-pressed+.g-study-rotor{transform:translateY(5px) scale(.96) rotateX(5deg)}
+@media(max-width:380px){.g-study-face{padding:18px 12px}}
+@media(prefers-reduced-motion:reduce){
+  .g-study-turn .g-study-rotor{animation:none}
+  .g-study-tap:active+.g-study-rotor,.g-study-tap.g-learning-pressed+.g-study-rotor,button:active:not(:disabled),button.g-learning-pressed:not(:disabled){transform:none}
+  .g-study-tap:active+.g-study-rotor .g-study-front,.g-study-tap.g-learning-pressed+.g-study-rotor .g-study-front{box-shadow:inset 0 0 0 2px var(--ac)}
+}
 </style>
 </head>
 <body>
@@ -647,6 +657,10 @@ function delWord(i){L().words.splice(i,1);if(editIdx===i)editIdx=-1;save();rende
 function setMode(m){mode=m;render()}
 
 /* Карточки */
+function gStudySpeakFront(){
+  var card=S&&S.q[0];
+  if(card&&card.side==="it")say(card.w.it);
+}
 function start(customList,title){
   var w=customList||L().words;
   if(!w.length)return;
@@ -662,6 +676,7 @@ function start(customList,title){
     known:0
   };
   view="study";
+  gAudioStop();gStudySpeakFront();
   render();
 }
 
@@ -677,7 +692,7 @@ function flip(){
   // Start playback inside the original iOS tap, before any DOM updates.
   var card=S.q[0];
   if(typeof card.choiceResult!=="boolean")delete card.choicePick;
-  say(card.w.it);
+  if(card.side==="ru")say(card.w.it);
   S.flip=true;S.animateFlip=true;
   render();
   if(fromCard){var revealed=app.querySelector(".g-study-reveal");if(revealed)revealed.focus({preventScroll:true})}
@@ -697,6 +712,7 @@ function answer(ok){
     S.q.push(c);
   }
   S.flip=false;
+  gStudySpeakFront();
   if(!S.q.length){
     if(S.lessonId)D.completed[S.lessonId]=(D.completed[S.lessonId]||0)+1;
     addXP(25,"Урок пройден!");
@@ -1025,18 +1041,17 @@ function render(){
     var c=S.q[0],w=c.w,front=c.side==="it"?w.it:w.ru,back=c.side==="it"?w.ru:w.it;
     var h='<div class="row" style="margin-bottom:12px"><button class="l" style="flex:0 0 auto" onclick="go(\''+(S.isGlobal?'home':'lesson')+'\')">← Выйти</button><span class="mut" style="text-align:right">Выучено '+S.known+' из '+S.n+'</span></div><div class="bar"><i style="width:'+(S.known/S.n*100)+'%"></i></div>';
     var anim=S.animateFlip;S.animateFlip=false;
-    h+='<div class="card glass g-study-card'+(anim?' g-study-turn':'')+'">'+
+    h+='<div class="card g-study-card'+(S.flip?' g-study-turned':'')+(anim?' g-study-turn':'')+'">'+
       (S.flip?'':'<button type="button" class="g-study-tap" aria-label="Перевернуть карточку" onclick="flip()"></button>')+
-      '<div class="lb">' +(c.side==="it"?"Итальянский":"Русский")+'</div><div class="t">'+esc(front)+'</div>';
-    if(S.flip&&c.side==="it"&&w.tr)h+='<div class="tr">['+esc(w.tr)+']</div>';
+      '<div class="g-study-rotor"><div class="glass g-study-face g-study-front"'+(S.flip?' aria-hidden="true"':'')+'>'+
+      '<div class="lb">'+(c.side==="it"?"Итальянский":"Русский")+'</div><div class="t">'+esc(front)+'</div>'+
+      '<div class="mut" style="margin-top:20px">Переверни карточку, чтобы увидеть перевод</div></div>';
     if(S.flip){
-      h+='<hr style="width:60%;border:0;border-top:1px solid var(--glass-border);margin:20px 0"><div class="g-study-reveal" tabindex="-1"><div class="lb">'+(c.side==="it"?"Русский":"Итальянский")+'</div><div class="t">'+(w.em?esc(w.em)+' ':'')+esc(back)+'</div>';
-      if(c.side==="ru"&&w.tr)h+='<div class="tr">['+esc(w.tr)+']</div>';
-      h+='</div>';
-    }else{
-      h+='<div class="mut" style="margin-top:20px">Переверни карточку, чтобы увидеть перевод</div>';
+      h+='<div class="glass g-study-face g-study-reveal" tabindex="-1"><div class="lb">'+(c.side==="it"?"Русский":"Итальянский")+'</div><div class="t">'+(w.em?esc(w.em)+' ':'')+esc(back)+'</div>';
+      if(w.tr)h+='<div class="tr">['+esc(w.tr)+']</div>';
+      h+='<div class="mut g-study-prompt">'+esc(front)+'</div></div>';
     }
-    h+='</div><div class="row" style="margin-bottom:8px"><button onclick="say(S.q[0].w.it,false,true)">'+gSticker("speaker")+' Обычная озвучка</button><button onclick="say(S.q[0].w.it,true,true)">'+gSticker("slow")+' Медленно</button></div>';
+    h+='</div></div><div class="row" style="margin-bottom:8px"><button onclick="say(S.q[0].w.it,false,true)">'+gSticker("speaker")+' Обычная озвучка</button><button onclick="say(S.q[0].w.it,true,true)">'+gSticker("slow")+' Медленно</button></div>';
     h+=gCardChoicePanel(c);
     if(S.flip&&typeof c.choiceResult!=="boolean")h+='<div class="row"><button class="d" onclick="answer(false)">Не знаю</button><button class="p" onclick="answer(true)">Знаю (+5 XP)</button></div>';
     app.innerHTML=h;
@@ -1044,6 +1059,28 @@ function render(){
     return;
   }
 }
+
+// Explicit pointer feedback works even where the WebView does not maintain :active.
+var gLearningPressed=null,gLearningRelease=null;
+app.addEventListener("pointerdown",function(e){
+  if(view!=="study"&&view!=="game"&&view!=="intro")return;
+  if(e.isPrimary===false||e.button!==0)return;
+  var b=e.target.closest&&e.target.closest("button:not(:disabled)");
+  if(!b)return;
+  clearTimeout(gLearningRelease);
+  if(gLearningPressed)gLearningPressed.classList.remove("g-learning-pressed");
+  gLearningPressed=b;b.classList.add("g-learning-pressed");
+});
+function gReleaseLearningPress(e){
+  if(e.isPrimary===false||!gLearningPressed)return;
+  var b=gLearningPressed;clearTimeout(gLearningRelease);
+  gLearningRelease=setTimeout(function(){
+    b.classList.remove("g-learning-pressed");
+    if(gLearningPressed===b)gLearningPressed=null;
+  },e.type==="pointercancel"?0:100);
+}
+window.addEventListener("pointerup",gReleaseLearningPress,true);
+window.addEventListener("pointercancel",gReleaseLearningPress,true);
 
 function gCardChoiceKey(v){return String(v||"").trim().toLowerCase().normalize("NFC").replace(/ё/g,"е")}
 function gCardChoices(c){
@@ -1246,7 +1283,7 @@ var gNextRender=render;render=function(){gNextRender();if(view==="home"){var h=a
 
 /* Two-way retrieval: every word has both directions, separated by other words. */
 function gRoundQueue(words){var a=shuffle(gUnique(words)),q=[],b=shuffle(a);if(a.length>1&&gWordKey(a[a.length-1])===gWordKey(b[0]))b.push(b.shift());var directions=new Map();a.forEach(function(w,i){var side=i%2?"ru":"it";directions.set(gWordKey(w),side);q.push({w:w,side:side,firstTry:true})});b.forEach(function(w){q.push({w:w,side:directions.get(gWordKey(w))==="it"?"ru":"it",firstTry:true})});return q}
-function gTwoWayCards(words,title,lessonId){var w=gUnique(words);if(!w.length){toast("Сначала познакомься со словами");return}var q=gRoundQueue(w);S={title:title,isGlobal:lessonId==null,lessonId:lessonId,q:q,n:q.length,known:0,flip:false,twoWay:true,stats:{}};view="study";render()}
+function gTwoWayCards(words,title,lessonId){var w=gUnique(words);if(!w.length){toast("Сначала познакомься со словами");return}var q=gRoundQueue(w);S={title:title,isGlobal:lessonId==null,lessonId:lessonId,q:q,n:q.length,known:0,flip:false,twoWay:true,stats:{}};view="study";gAudioStop();gStudySpeakFront();render()}
 gSpiralCards=function(){var l=L();if(!l||!gReady())return;gTwoWayCards(gMix(l),"Два направления · закрепление",l.id)};
 startReview=function(){var w=gUnique(dueWords());gTwoWayCards(w,"Повторение знакомых слов",null)};
 function gTwoWayQuiz(w,pool,id){w=gUnique(w);if(!w.length)return;var q=gRoundQueue(w);P={t:"quiz",lessonId:id,q:q,i:0,n:q.length,ok:0,err:[],res:null,pool:gUnique(pool),hard:false,twoWay:true,stats:{}};setQ();view="game";render()}
@@ -1254,7 +1291,7 @@ gSpiralTest=function(){var l=L();if(!l||!gReady())return;var w=gMix(l);gTwoWayQu
 gDailyPractice=function(){var w=gUnique(allw().filter(gKnown)),due=w.filter(isDue),other=w.filter(function(x){return !isDue(x)}),pool=due.concat(shuffle(other));if(!pool.length){toast("Сначала познакомься с первыми словами");return}gTwoWayQuiz(pool,w,null)};
 function gTrackPair(st,w,side,ok){var k=gWordKey(w),v=st[k]||(st[k]={w:w,it:false,ru:false,mistake:false});if(ok)v[side]=true;else{v.mistake=true;v[side]=false}return v}
 function gFinishPairs(st){Object.keys(st).forEach(function(k){var v=st[k];markSRS(v.w,!!(v.it&&v.ru&&!v.mistake))})}
-var gPairAnswer=answer;answer=function(ok){if(!S||!S.twoWay){gPairAnswer(ok);return}if(!S.flip||!S.q.length)return;gAudioStop();var c=S.q.shift();gTrackPair(S.stats,c.w,c.side,ok);if(ok){S.known++;if(c.firstTry)addXP(2)}else{c.firstTry=false;S.q.push(c)}S.flip=false;if(!S.q.length){gFinishPairs(S.stats);if(S.lessonId)D.completed[S.lessonId]=(D.completed[S.lessonId]||0)+1;addXP(15);gComplete();gMicio("Bravissimo! Оба направления пройдены!")}else save();render()};
+var gPairAnswer=answer;answer=function(ok){if(!S||!S.twoWay){gPairAnswer(ok);return}if(!S.flip||!S.q.length)return;gAudioStop();var c=S.q.shift();gTrackPair(S.stats,c.w,c.side,ok);if(ok){S.known++;if(c.firstTry)addXP(2)}else{c.firstTry=false;S.q.push(c)}S.flip=false;gStudySpeakFront();if(!S.q.length){gFinishPairs(S.stats);if(S.lessonId)D.completed[S.lessonId]=(D.completed[S.lessonId]||0)+1;addXP(15);gComplete();gMicio("Bravissimo! Оба направления пройдены!")}else save();render()};
 var gPairFin=fin;fin=function(ok){if(!P||!P.twoWay){gPairFin(ok);return}if(P.res!==null||P.i>=P.q.length)return;var c=P.q[P.i];gTrackPair(P.stats,c.w,c.side,ok);if(ok){P.ok++;addXP(2)}else P.err.push(c);P.res=ok;P.combo=ok?(P.combo||0)+1:0;save();render();if(P.combo&&P.combo%5===0)gMicio("Ottimo! "+P.combo+" верных подряд")};
 var gPairNext=nxt;nxt=function(){if(P&&P.twoWay&&P.res!==null&&P.i===P.q.length-1)gFinishPairs(P.stats);gPairNext()};
 var gPairAgain=again;again=function(){if(!P||!P.twoWay){gPairAgain();return}var w=gUnique(P.err.map(function(x){return x.w}));gTwoWayQuiz(w,P.pool,P.lessonId)};
