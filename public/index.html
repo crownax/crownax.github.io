@@ -285,6 +285,25 @@ button:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
   .g-study-tap:active+.g-study-rotor .g-study-front,.g-study-tap.g-learning-pressed+.g-study-rotor .g-study-front{box-shadow:inset 0 0 0 2px var(--ac)}
 }
 </style>
+<style>
+/* Practice verdicts: visible above the safe area, not dependent on colour or sound. */
+.g-verdict-dock{--verdict-bg:#d8f1db;--verdict-fg:#153e29;--verdict-line:#548e68;box-sizing:border-box;position:fixed;z-index:11;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(calc(100% - 24px),540px);padding:10px 12px;border:2px solid var(--verdict-line);border-radius:22px;background:var(--verdict-bg);color:var(--verdict-fg);box-shadow:0 6px 24px #172b2540}
+.g-verdict-dock.is-wrong{--verdict-bg:#f8dedb;--verdict-fg:#792a34;--verdict-line:#ae5660}
+.g-verdict-row,.g-verdict-status{display:flex;align-items:center;gap:8px}.g-verdict-status{flex:1;min-width:0;font-size:17px;font-weight:800;line-height:1.2}
+.g-verdict-icon{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;color:var(--verdict-bg);background:var(--verdict-fg)}
+.g-verdict-icon svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.g-verdict-dock button{min-height:44px;background:transparent;color:inherit;border:1px solid var(--verdict-line);box-shadow:none;padding:8px 12px}
+.g-verdict-dock .g-verdict-next{background:var(--verdict-fg);color:var(--verdict-bg);font-weight:750;margin:0}
+.g-verdict-dock .g-verdict-sound{width:44px;min-width:44px;padding:5px}
+.g-verdict-sound[aria-pressed=false]{opacity:.64}.g-verdict-sound .ita-sticker{width:22px;height:22px;margin:0}
+.g-verdict-space{height:56px;pointer-events:none}
+body:has(.g-verdict-dock) #toast{bottom:calc(87px + env(safe-area-inset-bottom,0px))}
+.item.g-answer-right,.item.g-answer-wrong{opacity:1;font-weight:700;cursor:default}
+.item.g-answer-right{background:#d8f1db;color:#153e29;border-color:#548e68}
+.item.g-answer-wrong{background:#f8dedb;color:#792a34;border-color:#ae5660}
+.g-answer-mark{font-size:20px;line-height:1;font-weight:800;flex:none}
+@media(max-width:350px){.g-verdict-dock{padding:7px}.g-verdict-status{font-size:15px}.g-verdict-dock button{padding-inline:7px}.g-verdict-row{gap:5px}}
+</style>
 </head>
 <body>
 <!-- Italiano Giardino sticker set, shared across every screen. -->
@@ -826,6 +845,7 @@ function setQ(){
 
 function fin(ok){
   var c=P.q[P.i];
+  gVerdictTone(ok);
   if(P.t!=="sent"&&!c.w.isSent){markSRS(c.w,ok);}
   if(ok){
     P.ok++;
@@ -871,6 +891,36 @@ function ex(i){
   }
   P.ex=t+" — "+g;
   render();
+}
+
+/* Short original, optional cues. Separate from vocabulary pronunciation. */
+var gVerdictAudio=null;
+function gVerdictSoundOn(){try{return localStorage.getItem("italiano-answer-sounds")!=="off"}catch(e){return true}}
+function gVerdictToggle(btn){
+  var enabled=btn.getAttribute("aria-pressed")!=="true";
+  try{localStorage.setItem("italiano-answer-sounds",enabled?"on":"off")}catch(e){return}
+  btn.setAttribute("aria-pressed",String(enabled));
+  if(enabled)gVerdictTone(true);
+}
+function gVerdictTone(ok){
+  if(!gVerdictSoundOn())return;
+  try{
+    var constructor=window.AudioContext||window.webkitAudioContext;
+    if(!constructor)return;
+    var a=gVerdictAudio||(gVerdictAudio=new constructor());
+    if(a.state!=="running")a.resume().catch(function(){});
+    var now=a.currentTime+.012,pitches=ok?[660,880]:[392,294];
+    pitches.forEach(function(hz,i){
+      var t=now+i*.061,o=a.createOscillator(),v=a.createGain();
+      o.type="sine";o.frequency.value=hz;o.connect(v);v.connect(a.destination);
+      v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(ok?.085:.070,t+.012);
+      v.gain.exponentialRampToValueAtTime(.0001,t+.080);
+      o.start(t);o.stop(t+.086);
+    });
+  }catch(e){/* Color and shape still report the result if audio is unavailable. */}
+}
+function gVerdictDock(ok,next,extraClass){
+  return '<div class="g-verdict-space" aria-hidden="true"></div><section class="g-verdict-dock'+(ok?'':' is-wrong')+'"><div class="g-verdict-row"><div class="g-verdict-status" role="status"><span class="g-verdict-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="'+(ok?'m5 12 4 4 10-10':'m6 6 12 12M18 6 6 18')+'"/></svg></span><strong>'+(ok?'Верно':'Неверно')+'</strong></div><button type="button" class="g-verdict-sound" aria-label="Звуки ответов" aria-pressed="'+gVerdictSoundOn()+'" onclick="gVerdictToggle(this)">'+gSticker("speaker")+'</button><button type="button" class="g-verdict-next '+(extraClass||'')+'" onclick="'+next+'">Дальше →</button></div></section>';
 }
 
 function rGame(){
@@ -919,8 +969,9 @@ function rGame(){
       if(r===null)h+='<button class="p" style="width:100%" onclick="ansType()">Проверить</button>';
     }else{
       h+=P.opts.map(function(o,i){
-        var st=r!==null?(o===ans?' style="background:var(--ac-grad);color:var(--acfg);border-color:transparent"':(o===P.pick?' style="border-color:var(--bad);color:var(--bad)"':'')):'';
-        return '<button class="item"'+st+' onclick="ansOpt('+i+')">'+esc(o)+'</button>';
+        var st=r===null?"":o===ans?" g-answer-right":o===P.pick?" g-answer-wrong":"";
+        var mark=st?'<span class="g-answer-mark" aria-hidden="true">'+(o===ans?'✓':'×')+'</span>':'';
+        return '<button class="item'+st+'" '+(r!==null?'disabled ':'')+'onclick="ansOpt('+i+')"><span>'+esc(o)+'</span>'+mark+'</button>';
       }).join('');
     }
     var a0=ans.split("/")[0].trim();
@@ -928,13 +979,13 @@ function rGame(){
   }
 
   if(r!==null){
-    h+='<div class="glass-sm" style="padding:12px 14px;margin-top:12px"><p style="margin:0;font-weight:700;color:'+(r?'var(--ac)':'var(--bad)')+'">'+(r?''+gSticker("check")+' Верно!':''+gSticker("cross")+' Правильно: '+esc(ans))+'</p>';
+    h+='<div class="glass-sm" style="padding:12px 14px;margin-top:12px"'+(r&&P.t!=="sent"?' hidden':'')+'>'+(r?'':'<p style="margin:0;font-weight:700">Правильный ответ: '+esc(ans)+'</p>');
     if(P.t==="sent"){
       h+='<p class="mut" style="margin:8px 0 4px">Нажмите на слово для перевода:</p><div>'+P.tk.map(function(t,i){
         return '<button style="margin:3px;padding:6px 10px;font-size:14px" onclick="ex('+i+')">'+esc(t)+'</button>';
       }).join('')+'</div>'+(P.ex?'<p style="margin:8px 0 0;font-size:14px">'+esc(P.ex)+'</p>':'');
     }
-    h+='</div><button class="p" style="width:100%;margin-top:12px" onclick="nxt()">Дальше →</button>';
+    h+='</div>'+gVerdictDock(r,'nxt()');
   }else if(P.hint){
     h+='<p class="mut" style="margin-top:12px">'+gSticker("bulb")+' '+esc(hn)+'</p>';
   }
@@ -1113,6 +1164,7 @@ function gCardChoiceCheck(){
   var c=S.q[0],value=gCardChoices(c)[c.choicePick];
   if(value===undefined)return;
   c.choiceResult=gCardChoiceKey(value)===gCardChoiceKey(c.side==="it"?c.w.ru:c.w.it);
+  gVerdictTone(c.choiceResult);
   flip();
   var next=app.querySelector(".g-card-choice-next");if(next)next.focus({preventScroll:true});
 }
@@ -1126,7 +1178,7 @@ function gCardChoiceNext(){
 function gCardChoicePanel(c){
   if(S.flip){
     if(typeof c.choiceResult!=="boolean")return '';
-    return '<div class="glass" style="padding:12px;margin:12px 0"><div role="status" style="margin-bottom:8px">'+(c.choiceResult?'Верно!':'Не совсем. Правильный ответ на карточке.')+'</div><button class="p g-card-choice-next" style="width:100%" onclick="gCardChoiceNext()">Дальше →</button></div>';
+    return gVerdictDock(c.choiceResult,"gCardChoiceNext()","g-card-choice-next");
   }
   var options=gCardChoices(c);
   if(!options.length)return '';
@@ -1292,7 +1344,7 @@ gDailyPractice=function(){var w=gUnique(allw().filter(gKnown)),due=w.filter(isDu
 function gTrackPair(st,w,side,ok){var k=gWordKey(w),v=st[k]||(st[k]={w:w,it:false,ru:false,mistake:false});if(ok)v[side]=true;else{v.mistake=true;v[side]=false}return v}
 function gFinishPairs(st){Object.keys(st).forEach(function(k){var v=st[k];markSRS(v.w,!!(v.it&&v.ru&&!v.mistake))})}
 var gPairAnswer=answer;answer=function(ok){if(!S||!S.twoWay){gPairAnswer(ok);return}if(!S.flip||!S.q.length)return;gAudioStop();var c=S.q.shift();gTrackPair(S.stats,c.w,c.side,ok);if(ok){S.known++;if(c.firstTry)addXP(2)}else{c.firstTry=false;S.q.push(c)}S.flip=false;gStudySpeakFront();if(!S.q.length){gFinishPairs(S.stats);if(S.lessonId)D.completed[S.lessonId]=(D.completed[S.lessonId]||0)+1;addXP(15);gComplete();gMicio("Bravissimo! Оба направления пройдены!")}else save();render()};
-var gPairFin=fin;fin=function(ok){if(!P||!P.twoWay){gPairFin(ok);return}if(P.res!==null||P.i>=P.q.length)return;var c=P.q[P.i];gTrackPair(P.stats,c.w,c.side,ok);if(ok){P.ok++;addXP(2)}else P.err.push(c);P.res=ok;P.combo=ok?(P.combo||0)+1:0;save();render();if(P.combo&&P.combo%5===0)gMicio("Ottimo! "+P.combo+" верных подряд")};
+var gPairFin=fin;fin=function(ok){if(!P||!P.twoWay){gPairFin(ok);return}if(P.res!==null||P.i>=P.q.length)return;gVerdictTone(ok);var c=P.q[P.i];gTrackPair(P.stats,c.w,c.side,ok);if(ok){P.ok++;addXP(2)}else P.err.push(c);P.res=ok;P.combo=ok?(P.combo||0)+1:0;save();render();if(P.combo&&P.combo%5===0)gMicio("Ottimo! "+P.combo+" верных подряд")};
 var gPairNext=nxt;nxt=function(){if(P&&P.twoWay&&P.res!==null&&P.i===P.q.length-1)gFinishPairs(P.stats);gPairNext()};
 var gPairAgain=again;again=function(){if(!P||!P.twoWay){gPairAgain();return}var w=gUnique(P.err.map(function(x){return x.w}));gTwoWayQuiz(w,P.pool,P.lessonId)};
 var gPairRender=render;render=function(){gPairRender();if(view==="study"&&S&&S.twoWay){var label=app.querySelector(".row .mut");if(label)label.textContent="Ответов: "+S.known+" / "+S.n;if(!S.q.length){var p=app.querySelector(".badge.xp");if(p)p.textContent="+15 XP бонус";var b=Array.from(app.querySelectorAll("button")).find(function(x){return x.getAttribute("onclick")==="start()"});if(b){b.onclick=function(){gTwoWayCards(Object.values(S.stats).map(function(x){return x.w}),S.title,S.lessonId)};b.removeAttribute("onclick");b.onclick=function(){gTwoWayCards(Object.values(S.stats).map(function(x){return x.w}),S.title,S.lessonId)}}}else{var c=S.q[0];var label2=app.querySelector(".card .lb");if(label2)label2.textContent=c.side==="ru"?"РУССКИЙ → ИТАЛЬЯНСКИЙ":"ИТАЛЬЯНСКИЙ → РУССКИЙ";Array.from(app.querySelectorAll("button")).forEach(function(b){if(b.getAttribute("onclick")==="answer(true)")b.textContent="Знаю"})}}if(view==="game"&&P&&P.twoWay&&P.lessonId==null){Array.from(app.querySelectorAll("button")).forEach(function(b){if(b.getAttribute("onclick")==="go('lesson')"){b.setAttribute("onclick","go('home')");if(P.i>=P.q.length)b.textContent="На главную"}})}};
