@@ -334,6 +334,7 @@ body:has(.g-verdict-dock) #toast{bottom:calc(87px + env(safe-area-inset-bottom,0
 <div id="toast" class="toast"></div>
 <script src="/audio/da24a33283b6.js"></script>
 <script src="/audio/context-v1/manifest.js"></script>
+<script src="/audio/a1-treno-v1/manifest.js"></script>
 <script>
 var KEY="ital-course-3m-v1";
 var DAY=86400000;
@@ -876,7 +877,7 @@ function gSentenceTokens(raw){
 }
 function gQuizContext(term){
   var phrases={"di seta":"una camicia di seta","a righe":"una maglietta a righe","da viaggio":"una borsa da viaggio",
-    "con il cappuccio":"una giacca con il cappuccio","senza lacci":"scarpe senza lacci"};
+    "con il cappuccio":"una giacca con il cappuccio","senza lacci":"scarpe senza lacci","parte":"il treno parte","dal binario":"il treno parte dal binario quattro"};
   var k=gSentenceKey(term);
   return Object.prototype.hasOwnProperty.call(phrases,k)?phrases[k]:"";
 }
@@ -1681,25 +1682,23 @@ function gSourceLink(i){
   return '<a class="item g-source-link" href="https://www.youtube.com/playlist?list='+esc(x.id)+'" target="_blank" rel="noopener noreferrer"><span><strong>'+esc(x.name)+'</strong><small class="mut">'+esc(x.desc)+'</small></span><span aria-hidden="true">↗</span></a>';
 }
 var gBeginnerSources=[
-  ["Самоучитель Л. А. Петровой","Объяснения по-русски и ключи для самопроверки. Книга платная.","https://ast.ru/book/novyy-samouchitel-italyanskogo-yazyka-724050/"],
-  ["Via del Corso A1","Курс издательства Edilingua с диалогами, аудио и видео. Есть англоязычная версия; книга платная.","https://flip.edilingua.it/FAQ_VdC/files/basic-html/page3.html"],
-  ["Nuovo Espresso 1 · A1","Диалоги, аудио и упражнения от ALMA. Учебник на итальянском; удобнее после первых шагов. Книга платная.","https://www.almaedizioni.it/prodotto/nuovo-espresso-1/"],
   ["Language Transfer · Introduction to Italian","Бесплатная аудиопрактика: объяснения на английском, ответы проговариваешь сам.","https://www.languagetransfer.org/italian"]
 ];
 function gBeginnerSourceLinks(){
-  return '<section class="glass g-stat"><h2>Учебники и аудио для старта</h2><p class="mut">Покупать учебник для Italiano не нужно. Здесь ссылки на дополнительные материалы.</p>'+gBeginnerSources.map(function(x){
+  return '<section class="glass g-stat"><h2>Бесплатная аудиопрактика</h2><p class="mut">Покупать учебник или подписку не нужно. Внешнее аудио дополняет занятия.</p>'+gBeginnerSources.map(function(x){
     return '<a class="item g-source-link" href="'+esc(x[2])+'" target="_blank" rel="noopener noreferrer"><span><strong>'+esc(x[0])+'</strong><small class="mut">'+esc(x[1])+'</small></span><span aria-hidden="true">↗</span></a>';
   }).join("")+'</section>';
 }
 function gSourcePage(){
-  app.innerHTML='<button class="l" onclick="go(\'course\')">← К урокам</button><h1>Материалы курса</h1><section class="glass g-stat"><h2>Видеоуроки</h2><p class="mut">Видео открываются в YouTube и не меняют прогресс в Italiano. Выбери один основной курс, а остальные оставь на повторение.</p>'+gSourcePlaylists.map(function(_,i){return gSourceLink(i)}).join("")+'</section><section class="glass g-stat"><h2>Самоучитель Л. А. Петровой</h2><p class="mut">Объяснения, примеры и упражнения в Italiano написаны для приложения. Номера уроков и страниц помогут найти тему в учебнике.</p><div>'+[[9422,"55 · Сделать, попросить, позволить","с. 452"],[9423,"56 · Как описать предмет","с. 464"],[9424,"57 · Обстоятельства в речи","с. 472"]].map(function(x){return '<button class="item" onclick="go(\'lesson\','+x[0]+')"><span>'+esc(x[1])+'</span><span class="mut">'+x[2]+'</span></button>'}).join("")+'</div></section>'+gBeginnerSourceLinks();
+  var station='<section class="glass g-stat"><h2>Бесплатные мини-уроки A1</h2><button class="item" onclick="go(\'lesson\',9501)"><span><strong>На вокзале · билет и путь</strong><small class="mut">Купить билет, найти путь и уточнить время отправления. Есть озвучка, диктант и фразы.</small></span><span aria-hidden="true">›</span></button></section>';
+  app.innerHTML='<button class="l" onclick="go(\'course\')">← К урокам</button><h1>Материалы курса</h1>'+station+'<section class="glass g-stat"><h2>Видеоуроки</h2><p class="mut">Видео открываются в YouTube и не меняют прогресс в Italiano. Выбери один основной курс, а остальные оставь на повторение.</p>'+gSourcePlaylists.map(function(_,i){return gSourceLink(i)}).join("")+'</section><section class="glass g-stat"><h2>Самоучитель Л. А. Петровой</h2><p class="mut">Объяснения, примеры и упражнения в Italiano написаны для приложения. Номера уроков и страниц помогут найти тему в учебнике.</p><div>'+[[9422,"55 · Сделать, попросить, позволить","с. 452"],[9423,"56 · Как описать предмет","с. 464"],[9424,"57 · Обстоятельства в речи","с. 472"]].map(function(x){return '<button class="item" onclick="go(\'lesson\','+x[0]+')"><span>'+esc(x[1])+'</span><span class="mut">'+x[2]+'</span></button>'}).join("")+'</div></section>'+gBeginnerSourceLinks();
 }
 var gSourceRender=render;render=function(){
   gSourceRender();
   if(view==="sources")gSourcePage();
   else if(view==="course"){
     var box=document.createElement("section");box.className="glass-sm g-source-box";
-    box.innerHTML='<button class="item" onclick="go(\'sources\')"><span><strong>Материалы курса</strong><small class="mut">YouTube, учебники и аудио для старта</small></span><span aria-hidden="true">›</span></button>';
+    box.innerHTML='<button class="item" onclick="go(\'sources\')"><span><strong>Материалы курса</strong><small class="mut">Бесплатные уроки, видео и аудио</small></span><span aria-hidden="true">›</span></button>';
     var tabs=app.querySelector(".seg");if(tabs)tabs.before(box);else app.prepend(box);
   }
   else if(view==="lesson"&&L()){
@@ -1796,6 +1795,29 @@ function gSeedContextPhrases(){
   D.seededContextPhrasesV1=true;
 }
 
+
+/* Original free A1 mini-lesson. Stable ID; existing learners keep their progress. */
+function gSeedFreeTrainA1(){
+  var existing=D.lessons.findIndex(function(l){return l.id===9501});
+  if(existing>=0){
+    var saved=D.lessons.splice(existing,1)[0];
+    gPlaceFreeTrain(saved);
+    return;
+  }
+  var words=[["un biglietto","билет"],["solo andata","только в одну сторону"],["andata e ritorno","туда и обратно"],["il binario","путь, с которого отправляется поезд"],["parte","отправляется (о поезде)"],["a che ora","во сколько"],["dal binario","с пути (о поезде)"]];
+  var sents=[["Un biglietto per Parma, per favore.","Один билет до Пармы, пожалуйста.",["due","da","Milano"]],["Solo andata o andata e ritorno?","В одну сторону или туда и обратно?",["senza","ritardo","prezzo"]],["Solo andata, grazie.","Только в одну сторону, спасибо.",["ritorno","due","oggi"]],["Da quale binario parte il treno?","С какого пути отправляется поезд?",["arriva","a","autobus"]],["Parte dal binario quattro.","Он отправляется с четвёртого пути.",["arriva","sette","stazione"]],["A che ora parte il treno?","Во сколько отправляется поезд?",["quanto","arriva","bus"]],["Alle nove e dieci.","В девять десять.",["otto","venti","dalle"]]];
+  var l={id:9501,m:1,name:"На вокзале · билет и путь",
+    rule:"Цель: купить билет, найти путь и уточнить время. В кассе достаточно Un biglietto per… — «Один билет до…». Solo andata — «в одну сторону», andata e ritorno — «туда и обратно». Da quale binario? — «С какого пути?». Da + il = dal: dal binario quattro. A che ora? — «Во сколько?». Для времени отправления: alle nove e dieci — «в девять десять».",
+    words:words.map(function(w){return{it:w[0],ru:w[1],tr:"",em:"",lv:0,due:0}}),
+    sents:sents.map(function(s){return{it:s[0],ru:s[1],distractors:s[2]}})};
+  gPlaceFreeTrain(l);
+}
+function gPlaceFreeTrain(l){
+  var i=D.lessons.findIndex(function(x){return x.id===9203});
+  if(i>=0)D.lessons.splice(i+1,0,l);
+  else D.lessons.push(l);
+}
+
 load(function(){
   gSeedBook();
   gSeedBasics();
@@ -1804,6 +1826,7 @@ load(function(){
   gSeedAdvanced();
   gSeedSources();
   gSeedContextPhrases();
+  gSeedFreeTrainA1();
   save();
   render();
 });
