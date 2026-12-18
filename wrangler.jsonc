@@ -9,6 +9,7 @@
     ]
   },
   "main": "./worker.js",
+  "triggers": { "crons": ["13 3 * * *"] },
   "workers_dev": true,
   "preview_urls": false,
   "d1_databases": [
