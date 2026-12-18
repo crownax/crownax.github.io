@@ -978,6 +978,15 @@ function gAfterCue(after){
   if(gCuePending)gCuePending.after=after;
   else if(after)after();
 }
+// Native Telegram cue for a newly graded mistake; independent of audio and retries of the cue.
+function gMistakeHaptic(ok){
+  if(ok!==false)return;
+  try{
+    if(!tg||(typeof tg.isVersionAtLeast==="function"&&!tg.isVersionAtLeast("6.1")))return;
+    var feedback=tg.HapticFeedback;
+    if(feedback&&typeof feedback.notificationOccurred==="function")feedback.notificationOccurred("error");
+  }catch(e){/* Unsupported clients keep the existing visual and sound feedback. */}
+}
 function gVerdictTone(ok,after){
   if(!gVerdictSoundOn()){if(after)after();return}
   gAudioStop();
@@ -1243,6 +1252,7 @@ function gCardChoiceSelect(i){
   if(!Number.isInteger(i)||i<0||i>=choices.length||typeof c.choiceResult==="boolean")return;
   c.choicePick=i;
   c.choiceResult=gCardChoiceKey(choices[i])===gCardChoiceKey(c.side==="it"?c.w.ru:c.w.it);
+  gMistakeHaptic(c.choiceResult);
   gVerdictTone(c.choiceResult,c.side==="ru"?function(){
     if(view==="study"&&S.q[0]===c)say(c.w.it);
   }:null);
@@ -1974,6 +1984,7 @@ answer=function(ok){
 fin=function(ok){
   if(!P||P.res!==null||P.i>=P.q.length)return;
   var c=P.q[P.i];P.res=ok;
+  gMistakeHaptic(ok);
   gVerdictTone(ok);gPracticeMark(P,c,ok);
   if(!P.retry){
     if(P.twoWay)gTrackPair(P.stats,c.w,c.side,ok);
