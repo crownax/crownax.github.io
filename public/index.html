@@ -308,6 +308,28 @@ body:has(.g-verdict-dock) #toast{bottom:calc(87px + env(safe-area-inset-bottom,0
 .g-answer-mark{font-size:20px;line-height:1;font-weight:800;flex:none}
 @media(max-width:350px){.g-verdict-dock{padding:7px}.g-verdict-status{font-size:15px}.g-verdict-dock button{padding-inline:7px}.g-verdict-row{gap:5px}}
 </style>
+<style>
+/* Private profile insights: use the existing Giardino palette and glass surface system. */
+.g-insight-entry{margin:12px 0;padding:3px 8px}
+.g-insight-entry>.item{margin:0;min-height:54px}.g-insight-entry small{display:block;margin-top:3px}
+.g-insight-intro{margin:3px 0 12px}.g-insight-period{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:5px;margin:12px 0}
+.g-insight-period button{min-height:44px;background:transparent;box-shadow:none;border:0}
+.g-insight-period button[aria-pressed=true]{background:#D1A5AD;color:#293D34;font-weight:750}
+.g-insight{padding:14px;margin:12px 0;min-width:0}.g-insight h2{margin:0 0 10px;font-size:18px}
+.g-insight p,.g-insight-privacy{margin:10px 0 0;font-size:12px;line-height:1.55}.g-insight-privacy{padding:2px 6px}
+.g-insight-hero{display:flex;align-items:center;gap:12px;padding:4px 1px 12px}
+.g-insight-hero>strong{font-size:clamp(29px,11vw,54px);line-height:1;letter-spacing:-.05em}
+.g-insight-hero b,.g-insight-hero .mut{display:block}
+.g-insight-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.g-insight-tile{padding:9px;min-width:0;overflow-wrap:anywhere}
+.g-insight-tile strong{display:block;font-size:clamp(17px,5.6vw,27px);line-height:1.2;margin:4px 0}
+.g-insight-tile small{line-height:1.35}.g-insight-empty{padding:7px 8px;border-left:2px solid var(--ac)}
+.g-insight-usual{display:block;margin:0 0 10px}.g-insight-buckets{display:grid;gap:9px}
+.g-insight-bucket>div:first-child{display:grid;grid-template-columns:1fr auto minmax(2ch,auto);align-items:baseline;gap:6px;margin-bottom:4px}
+.g-insight-bucket .mut{font-size:11px}.g-insight-bucket strong{text-align:right}
+.g-insight-line{height:5px;border-radius:20px;overflow:hidden;background:var(--pill)}
+.g-insight-line i{height:100%;display:block;background:var(--ac);border-radius:20px}
+</style>
 </head>
 <body>
 <!-- Italiano Giardino sticker set, shared across every screen. -->
@@ -1256,6 +1278,7 @@ function gCardChoiceSelect(i){
   gVerdictTone(c.choiceResult,c.side==="ru"?function(){
     if(view==="study"&&S.q[0]===c)say(c.w.it);
   }:null);
+  if(!S.retry)gInsightsGrade(c.choiceResult);
   flip(true);
   var next=app.querySelector(".g-card-choice-next");if(next)next.focus({preventScroll:true});
 }
@@ -1851,6 +1874,201 @@ function gPlaceFreeTrain(l){
   else D.lessons.push(l);
 }
 
+/* Private local insights. Not part of D, CloudStorage, exports, or friends' activity. */
+var gInsightsKeyPrefix="italiano-private-insights:v1:",gInsightsGap=30*60*1000,gInsightsKeep=45;
+var gInsightsRam=new Map(),gInsightsRamOnly=new Set(),gInsightsSignalAt=0,gInsightsSignalKey="";
+var gInsightsRange=7,gInsightsPaintDay="";
+var gInsightsBuckets=[
+  {name:"Утро",short:"утром",time:"06:00–12:00"},
+  {name:"День",short:"днём",time:"12:00–18:00"},
+  {name:"Вечер",short:"вечером",time:"18:00–00:00"},
+  {name:"Ночь",short:"ночью",time:"00:00–06:00"}
+];
+function gInsightsStorageKey(){
+  try{
+    if(!tg||!tg.initData)return gInsightsKeyPrefix+"guest";
+    var uid=tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.id;
+    if(typeof uid==="number"&&(!Number.isSafeInteger(uid)||uid<1))return null;
+    if((typeof uid==="number"||typeof uid==="string")&&/^[1-9][0-9]{0,15}$/.test(String(uid)))return gInsightsKeyPrefix+"tg:"+uid;
+  }catch(e){}
+  return null; // No guest fallback if Telegram says this is an account session without an ID.
+}
+function gInsightsLocalDate(d){
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function gInsightsDates(d,days){
+  var at=new Date(d.getFullYear(),d.getMonth(),d.getDate(),12,0,0),out=[];
+  for(var i=0;i<days;i++){out.push(gInsightsLocalDate(at));at.setDate(at.getDate()-1)}
+  return out;
+}
+function gInsightsDateOK(value){return typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)}
+function gInsightsCount(x){return Number.isSafeInteger(x)&&x>=0?Math.min(x,999999):0}
+function gInsightsRead(key){
+  var blank=function(){return {start:"",last:0,days:Object.create(null)}};
+  if(!key)return blank();
+  if(gInsightsRamOnly.has(key))return gInsightsRam.get(key)||blank();
+  var raw;
+  try{raw=localStorage.getItem(key)}
+  catch(e){gInsightsRamOnly.add(key);return gInsightsRam.get(key)||blank()}
+  var safe=blank();
+  if(raw)try{
+    var model=JSON.parse(raw);
+    if(model&&typeof model==="object"&&!Array.isArray(model)){
+      safe.start=gInsightsDateOK(model.start)?model.start:"";
+      safe.last=Number.isSafeInteger(model.last)&&model.last>0?model.last:0;
+      if(model.days&&typeof model.days==="object"&&!Array.isArray(model.days)){
+        Object.keys(model.days).filter(gInsightsDateOK).sort().slice(-gInsightsKeep).forEach(function(day){
+          var v=model.days[day];if(!v||typeof v!=="object")return;
+          var b=Array.isArray(v.b)?v.b:[];
+          safe.days[day]={c:gInsightsCount(v.c),w:gInsightsCount(v.w),b:[0,1,2,3].map(function(i){return gInsightsCount(b[i])})};
+        });
+      }
+    }
+  }catch(e){}
+  gInsightsRam.set(key,safe);
+  return safe;
+}
+function gInsightsWrite(key,s){
+  gInsightsRam.set(key,s);
+  if(gInsightsRamOnly.has(key))return;
+  try{localStorage.setItem(key,JSON.stringify(s))}
+  catch(e){gInsightsRamOnly.add(key)}
+}
+function gInsightsVisible(){
+  try{return document.visibilityState!=="hidden"&&document.visibilityState!=="prerender"&&!(tg&&tg.isActive===false)}
+  catch(e){return document.visibilityState!=="hidden"&&document.visibilityState!=="prerender"}
+}
+function gInsightsActivity(now,verdict){
+  // Separate analytics failure from all lesson/audio paths. Only one aggregate write per grade.
+  try{
+    if(now===undefined)now=Date.now();
+    if(!Number.isSafeInteger(now)||now<1||!gInsightsVisible())return false;
+    var key=gInsightsStorageKey(),d=new Date(now);
+    if(!key||!Number.isFinite(d.getTime()))return false;
+    var s=gInsightsRead(key),day=gInsightsLocalDate(d);
+    var isNew=!s.last||now-s.last>=gInsightsGap;
+    if(!s.start||day<s.start)s.start=day;
+    // A clock adjustment backwards should not manufacture a visit. Rebase large shifts.
+    if(now>=s.last||s.last-now>=gInsightsGap)s.last=now;
+    if(isNew||typeof verdict==="boolean"){
+      var item=s.days[day]||(s.days[day]={c:0,w:0,b:[0,0,0,0]});
+      if(isNew){
+        var hour=d.getHours(),ix=hour<6?3:hour<12?0:hour<18?1:2;
+        item.b[ix]=gInsightsCount(item.b[ix]+1);
+      }
+      if(verdict===true)item.c=gInsightsCount(item.c+1);
+      if(verdict===false)item.w=gInsightsCount(item.w+1);
+    }
+    var lower=gInsightsDates(d,gInsightsKeep).slice(-1)[0];
+    Object.keys(s.days).forEach(function(x){if(x<lower)delete s.days[x]});
+    Object.keys(s.days).sort().slice(0,Math.max(0,Object.keys(s.days).length-gInsightsKeep)).forEach(function(x){delete s.days[x]});
+    gInsightsWrite(key,s);
+    return isNew;
+  }catch(e){return false}
+}
+function gInsightsGrade(ok){
+  if(typeof ok==="boolean")gInsightsActivity(undefined,ok);
+}
+function gInsightsSignal(e){
+  if(e&&e.isTrusted===false||!gInsightsVisible())return;
+  var now=Date.now(),key=gInsightsStorageKey();
+  // Pointer + click + keyboard may arrive together; coalesce foreground activity writes.
+  if(key===gInsightsSignalKey&&now>=gInsightsSignalAt&&now-gInsightsSignalAt<10000)return;
+  gInsightsSignalKey=key;gInsightsSignalAt=now;
+  var fresh=gInsightsActivity(now);
+  if(view==="analytics"&&(fresh||gInsightsPaintDay!==gInsightsLocalDate(new Date(now))))gInsightsPaint(true);
+}
+function gInsightsInstall(){
+  // No timer. Count visible launches, resumes, and use after inactivity only.
+  gInsightsSignal();
+  document.addEventListener("visibilitychange",function(){gInsightsSignal()});
+  window.addEventListener("pageshow",function(){gInsightsSignal()});
+  window.addEventListener("focus",function(){gInsightsSignal()});
+  ["pointerdown","touchstart","keydown","click","wheel"].forEach(function(name){
+    document.addEventListener(name,gInsightsSignal,{capture:true,passive:true});
+  });
+  try{if(tg&&typeof tg.onEvent==="function")tg.onEvent("activated",function(){gInsightsSignal()})}catch(e){}
+}
+function gInsightsSummary(days,now){
+  var key=gInsightsStorageKey(),d=new Date(now===undefined?Date.now():now);
+  var s=gInsightsRead(key),dates=gInsightsDates(d,days);
+  var out={c:0,w:0,b:[0,0,0,0],visits:0,visitDays:0,observed:0,days:days,available:!!key,temporary:gInsightsRamOnly.has(key)};
+  dates.forEach(function(day){
+    if(s.start&&day>=s.start)out.observed++;
+    var v=s.days[day];if(!v)return;
+    out.c+=v.c;out.w+=v.w;
+    var visits=v.b.reduce(function(n,amount,i){out.b[i]+=amount;return n+amount},0);
+    out.visits+=visits;if(visits)out.visitDays++;
+  });
+  out.total=out.c+out.w;
+  out.rate=out.total?Math.round(out.c*1000/out.total)/10:null;
+  return out;
+}
+function gInsightsNumber(n){
+  return n.toLocaleString("ru-RU",{maximumFractionDigits:1});
+}
+function gInsightsDays(n){
+  var d=n%10,h=n%100;
+  return n+" "+(h>=11&&h<=14?"дней":d===1?"день":d>=2&&d<=4?"дня":"дней");
+}
+function gInsightsPeriodButton(days){
+  return '<button type="button" aria-pressed="'+(gInsightsRange===days)+'" data-insight-period="'+days+'" onclick="gInsightsSetRange('+days+',true)">'+days+' дней</button>';
+}
+function gInsightsSetRange(days,restore){
+  if(days!==7&&days!==30)return;
+  gInsightsRange=days;gInsightsPaint();
+  if(restore){
+    var button=app.querySelector('[data-insight-period="'+days+'"]');
+    if(button)try{button.focus({preventScroll:true})}catch(e){button.focus()}
+  }
+}
+function gInsightsTile(label,key,value,suffix){
+  return '<div class="glass-sm g-insight-tile"><span class="mut">'+label+'</span><strong data-insight="'+key+'">'+value+'</strong>'+
+    (suffix?'<small>'+suffix+'</small>':"")+'</div>';
+}
+function gInsightsPaint(preserveControls){
+  if(view!=="analytics")return;
+  gInsightsPaintDay=gInsightsLocalDate(new Date(Date.now()));
+  var s=gInsightsSummary(gInsightsRange),number=gInsightsNumber;
+  var good=s.rate===null?null:number(s.rate)+"%",bad=s.rate===null?null:number(100-s.rate)+"%";
+  var max=Math.max.apply(Math,s.b),peaks=gInsightsBuckets.filter(function(_,i){return max>0&&s.b[i]===max});
+  var usual=s.visits===0?"Пока нет визитов":s.visits<3?"Пока мало визитов для вывода":peaks.length===1?"Чаще всего "+peaks[0].short:"Нет одного привычного времени";
+  var chart=gInsightsBuckets.map(function(bucket,i){
+    var n=s.b[i],pct=s.visits?Math.round(1000*n/s.visits)/10:0;
+    return '<div class="g-insight-bucket"><div><b>'+bucket.name+'</b><span class="mut">'+bucket.time+'</span><strong data-insight-bucket="'+i+'">'+number(n)+'</strong></div>'+
+      '<div class="g-insight-line" aria-hidden="true"><i style="width:'+pct+'%"></i></div></div>';
+  }).join("");
+  var status=!s.available?"Не удалось определить аккаунт Telegram. Переоткрой приложение, чтобы не смешивать данные разных профилей.":
+    s.temporary?"Устройство не разрешило сохранять статистику. Сейчас видны только данные этого открытого окна.":
+    "Данные остаются на этом устройстве, не синхронизируются и не видны друзьям. Старые уроки и визиты не добавляются.";
+  var nav=document.querySelector('#g-nav button[onclick="go(\'profile\')"]');if(nav)nav.classList.add("active");
+  var panels='<section class="glass g-insight" aria-labelledby="insight-answers"><h2 id="insight-answers">Ответы</h2>'+
+      '<div class="g-insight-hero"><strong data-insight="accuracy">'+(good===null?"—":good)+'</strong><div><b>Точность</b><span class="mut">С первой попытки · <span data-insight="total">'+number(s.total)+'</span> отв.</span></div></div>'+
+      '<div class="g-insight-grid">'+gInsightsTile("Правильные","correct",number(s.c),good)+gInsightsTile("Ошибки","wrong",number(s.w),bad)+'</div>'+
+      (s.total?"":'<p class="mut g-insight-empty">Пока нет проверенных ответов. Попробуй тест или выбери перевод на карточке.</p>')+
+      '<p class="mut">Тесты, диктанты, фразы и выбор перевода на карточках. Переворот, «Знаю / не знаю» и режим «Работа над ошибками» не входят.</p></section>'+
+    '<section class="glass g-insight" aria-labelledby="insight-visits"><h2 id="insight-visits">Визиты</h2>'+
+      '<div class="g-insight-grid">'+gInsightsTile("Всего визитов","visits",number(s.visits),s.observed?number(s.visits/s.observed)+" в день наблюдения":null)+
+      gInsightsTile("Дни с визитом","visit-days",s.observed?s.visitDays+" из "+s.observed:"—",s.observed&&s.observed<s.days?"Всего пока "+gInsightsDays(s.observed)+" данных":null)+'</div>'+
+      '<p class="mut">Новый визит считается после 30 минут без действий. Переходы между разделами сами по себе не считаются.</p></section>'+
+    '<section class="glass g-insight" aria-labelledby="insight-time"><h2 id="insight-time">Когда заходишь</h2><b class="g-insight-usual">'+usual+'</b>'+
+      '<div class="g-insight-buckets">'+chart+'</div><p class="mut">По местному времени устройства в момент начала визита. Цифры показывают число визитов.</p></section>'+
+    '<p class="mut g-insight-privacy">'+status+'</p>';
+  var body=preserveControls&&document.getElementById("g-insight-body");
+  if(body){body.innerHTML=panels;return}
+  app.innerHTML='<button class="l" type="button" onclick="go(\'profile\')">← К профилю</button><h1>Моя статистика</h1>'+
+    '<p class="mut g-insight-intro">Как ты отвечаешь и когда заходишь в Italiano.</p>'+
+    '<div class="glass g-insight-period" role="group" aria-label="Период статистики">'+gInsightsPeriodButton(7)+gInsightsPeriodButton(30)+'</div>'+
+    '<div id="g-insight-body">'+panels+'</div>';
+}
+function gInsightsProfile(){
+  var block=document.createElement("section");block.className="glass-sm g-insight-entry";
+  block.innerHTML='<button class="item" type="button" onclick="go(\'analytics\')"><span><strong>Моя статистика</strong><small class="mut">Ответы и привычки занятий</small></span><span aria-hidden="true">›</span></button>';
+  var avatar=app.querySelector("#av-profile-preview");
+  if(avatar&&avatar.parentElement&&avatar.parentElement.parentElement===app)avatar.parentElement.after(block);
+  else {var heading=app.querySelector("h1");if(heading)heading.after(block);else app.prepend(block)}
+}
+
 /* Private learning results and targeted retry. No leaderboard bonuses for retries. */
 var gPracticeKinds={study:"Карточки",quiz:"Тест",sent:"Фразы",dict:"Диктант"};
 function gPracticeType(p){return p.t==="sent"||p.t==="dict"?p.t:p.t==="study"?"study":"quiz"}
@@ -1985,7 +2203,9 @@ fin=function(ok){
   if(!P||P.res!==null||P.i>=P.q.length)return;
   var c=P.q[P.i];P.res=ok;
   gAnswerHaptic(ok);
-  gVerdictTone(ok);gPracticeMark(P,c,ok);
+  gVerdictTone(ok);
+  if(!P.retry)gInsightsGrade(ok);
+  gPracticeMark(P,c,ok);
   if(!P.retry){
     if(P.twoWay)gTrackPair(P.stats,c.w,c.side,ok);
     else if(P.t!=="sent"&&!c.w.isSent)markSRS(c.w,ok);
@@ -2019,6 +2239,8 @@ nxt=function(){
 again=gRepeatMistakes;
 var gPracticeRender=render;render=function(){
   gPracticeRender();
+  if(view==="analytics"){gInsightsPaint();return}
+  if(view==="profile")gInsightsProfile();
   if(view==="game"&&P&&P.i>=P.q.length){app.innerHTML=gPracticeResult(P);return}
   if(view==="study"&&S&&!S.q.length){S.t="study";app.innerHTML=gPracticeResult(S);return}
   if(view==="study"&&S){
@@ -2056,6 +2278,7 @@ var gPracticeRender=render;render=function(){
   }
 };
 
+gInsightsInstall();
 load(function(){
   gSeedBook();
   gSeedBasics();
