@@ -1009,6 +1009,20 @@ function gAnswerHaptic(ok){
     if(feedback&&typeof feedback.notificationOccurred==="function")feedback.notificationOccurred(ok?"success":"error");
   }catch(e){/* Unsupported clients keep the existing visual and sound feedback. */}
 }
+// Only one pulse per real activation; click also covers native keyboard controls.
+document.addEventListener("click",function(e){
+  if(!e.isTrusted||e.defaultPrevented||e.button!==0)return;
+  var control=e.target.closest&&e.target.closest('button,input[type="button"],input[type="submit"],input[type="reset"],input[type="image"],summary,a.item[href],[role="button"],[role="tab"],[role="switch"],[role="menuitem"]');
+  if(!control||control.matches(":disabled")||control.closest('[aria-disabled="true"],[inert],[data-haptic="verdict"]'))return;
+  if(control.matches("a")&&(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))return;
+  try{
+    // The Telegram script is also loaded in a normal browser (platform "unknown").
+    if(!tg||(!tg.initData&&(!tg.platform||tg.platform==="unknown"))||
+       (typeof tg.isVersionAtLeast==="function"&&!tg.isVersionAtLeast("6.1")))return;
+    var feedback=tg.HapticFeedback;
+    if(feedback&&typeof feedback.impactOccurred==="function")feedback.impactOccurred("soft");
+  }catch(err){/* Haptics are optional, never a prerequisite for the action. */}
+},true); // Capture before the app replaces a control when it rerenders.
 function gVerdictTone(ok,after){
   if(!gVerdictSoundOn()){if(after)after();return}
   gAudioStop();
@@ -1060,14 +1074,14 @@ function rGame(){
       }).join('')+'</div>';
     }
     h+='<input id="ty" placeholder="Напишите по-итальянски..." autocapitalize="off" autocomplete="off" '+(r!==null?'disabled value="'+esc(P.pick)+'"':'')+' onkeydown="if(event.key===\'Enter\')ansType()">';
-    if(r===null)h+='<button class="p" style="width:100%" onclick="ansType()">Проверить диктант</button>';
+    if(r===null)h+='<button class="p" style="width:100%" data-haptic="verdict" onclick="ansType()">Проверить диктант</button>';
     hn="Слово/фраза начинается на «"+ans.slice(0,2)+"…», символов: "+ans.length+(c.w.tr?" (читается: "+c.w.tr+")":"");
   }else if(P.t==="sent"){
     h+='<div class="card glass" style="cursor:default"><div class="lb">'+gSticker("puzzle")+' Соберите по-итальянски</div><div class="t" style="font-size:23px">'+esc(c.w.ru)+'</div></div>';
     h+='<div class="glass-sm" aria-label="Ваше предложение" style="min-height:58px;padding:8px;margin-bottom:12px">'+P.ch.map(function(i,k){return '<button class="g-sentence-picked" style="margin:3px;padding:8px 12px" '+(r!==null?'disabled ':'')+'onclick="untap('+k+')">'+esc(P.tk[i])+'</button>'}).join('')+'</div>';
     if(r===null){
       h+='<p class="mut" style="margin:0 0 7px">Слов: '+P.ch.length+' / '+P.target.length+' · Есть лишние слова</p><div aria-label="Банк слов">'+P.ord.filter(function(i){return P.ch.indexOf(i)<0}).map(function(i){return '<button class="g-sentence-option" style="margin:3px;padding:8px 12px;min-height:44px" '+(P.ch.length===P.target.length?'disabled ':'')+'onclick="tap('+i+')">'+esc(P.tk[i])+'</button>'}).join('')+'</div>';
-      h+='<button class="p" style="width:100%;margin-top:12px" onclick="chk()" '+(P.ch.length===P.target.length?'':'disabled')+'>Проверить фразу</button>';
+      h+='<button class="p" style="width:100%;margin-top:12px" data-haptic="verdict" onclick="chk()" '+(P.ch.length===P.target.length?'':'disabled')+'>Проверить фразу</button>';
     }
     hn="Выбери "+P.target.length+" слов. Лишние оставь внизу.";
   }else{
@@ -1083,12 +1097,12 @@ function rGame(){
         }).join('')+'</div>';
       }
       h+='<input id="ty" placeholder="Введите ответ" autocapitalize="off" autocomplete="off" '+(r!==null?'disabled value="'+esc(P.pick)+'"':'')+' onkeydown="if(event.key===\'Enter\')ansType()">';
-      if(r===null)h+='<button class="p" style="width:100%" onclick="ansType()">Проверить</button>';
+      if(r===null)h+='<button class="p" style="width:100%" data-haptic="verdict" onclick="ansType()">Проверить</button>';
     }else{
       h+=P.opts.map(function(o,i){
         var st=r===null?"":o===ans?" g-answer-right":o===P.pick?" g-answer-wrong":"";
         var mark=st?'<span class="g-answer-mark" aria-hidden="true">'+(o===ans?'✓':'×')+'</span>':'';
-        return '<button class="item'+st+'" '+(r!==null?'disabled ':'')+'onclick="ansOpt('+i+')"><span>'+esc(o)+'</span>'+mark+'</button>';
+        return '<button class="item'+st+'" '+(r!==null?'disabled ':'')+'data-haptic="verdict" onclick="ansOpt('+i+')"><span>'+esc(o)+'</span>'+mark+'</button>';
       }).join('');
     }
     var a0=ans.split("/")[0].trim();
@@ -1299,7 +1313,7 @@ function gCardChoicePanel(c){
   var options=gCardChoices(c);
   if(!options.length)return '';
   return '<div class="glass" style="padding:12px;margin:12px 0"><div class="mut" style="margin-bottom:8px">Выбери перевод или просто переверни карточку</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">'+options.map(function(t,i){
-    return '<button type="button" class="g-card-choice-option" style="min-width:0;min-height:44px;overflow-wrap:anywhere" onclick="gCardChoiceSelect('+i+')">'+esc(t)+'</button>';
+    return '<button type="button" class="g-card-choice-option" style="min-width:0;min-height:44px;overflow-wrap:anywhere" data-haptic="verdict" onclick="gCardChoiceSelect('+i+')">'+esc(t)+'</button>';
   }).join('')+'</div></div>';
 }
 
