@@ -20,11 +20,27 @@ export async function serveItalianAudio(req, env, url) {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return new Response(null, {status: 405, headers: {Allow: "GET, HEAD"}});
   }
-  const key = /^\/api\/audio\/([a-f0-9]{12})-(\d{1,5})\.mp3$/.exec(url.pathname);
-  const clip = key && key[1] === audioVersion && audioClips[Number(key[2])];
-  if (!clip) return new Response(null, {status: 404});
-  const [pack, offset, length] = clip;
-  const etag='"'+key[1]+"-"+key[2]+'"';
+  const train=/^\/api\/audio\/a1-treno-v1\/(0[1-9]|1[0-4])\.mp3$/.exec(url.pathname);
+  let assetPath, offset, length, etag, clipBytes;
+  if(train){
+    assetPath="/audio/a1-treno-v1/"+train[1]+".mp3";
+    const source=await env.ASSETS.fetch("https://assets.local"+assetPath);
+    if(!source.ok)return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
+    clipBytes=await source.arrayBuffer();
+    if(!clipBytes.byteLength||clipBytes.byteLength>131072)return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
+    offset=0;
+    length=clipBytes.byteLength;
+    etag='"a1-treno-v1-'+train[1]+'"';
+  } else {
+    const key = /^\/api\/audio\/([a-f0-9]{12})-(\d{1,5})\.mp3$/.exec(url.pathname);
+    const clip = key && key[1] === audioVersion && audioClips[Number(key[2])];
+    if (!clip) return new Response(null, {status: 404});
+    const [pack, clipOffset, clipLength] = clip;
+    offset=clipOffset;
+    length=clipLength;
+    assetPath="/audio/"+audioVersion+"-"+pack+".bin";
+    etag='"'+key[1]+"-"+key[2]+'"';
+  }
   const headers = new Headers({
     "Content-Type": "audio/mpeg",
     "Accept-Ranges": "bytes",
@@ -45,9 +61,12 @@ export async function serveItalianAudio(req, env, url) {
   const [start, end] = range || [0, length-1];
   headers.set("Content-Length", String(end - start + 1));
   if (req.method === "HEAD") return new Response(null,{status:range?206:200,headers});
-  const asset = await env.ASSETS.fetch("https://assets.local/audio/" + audioVersion + "-" + pack + ".bin");
-  if (!asset.ok) return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
-  const bytes = await asset.arrayBuffer();
+  let bytes=clipBytes;
+  if(!bytes){
+    const asset=await env.ASSETS.fetch("https://assets.local"+assetPath);
+    if(!asset.ok)return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
+    bytes=await asset.arrayBuffer();
+  }
   if (bytes.byteLength < offset + length) return new Response(null,{status:503,headers:{"Cache-Control":"no-store"}});
   return new Response(bytes.slice(offset + start, offset + end + 1), {status: range ? 206 : 200, headers});
 }
