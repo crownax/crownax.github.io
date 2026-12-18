@@ -1068,7 +1068,8 @@ function gCancelAutoAdvance(){
 }
 function gQueueAutoAdvance(ok,stillCurrent,advance,keyboard,nextSelector){
   gCancelAutoAdvance();
-  var step={delay:ok?650:1800,timer:0,run:null,restart:null};
+  if(ok!==true)return; // Let the learner read a correction and choose when to continue.
+  var step={delay:650,timer:0,run:null,restart:null};
   gPendingAdvance=step;
   step.run=function(){
     if(gPendingAdvance!==step)return;
