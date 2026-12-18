@@ -193,6 +193,8 @@ summary::-webkit-details-marker{display:none}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
 .g-card-choice-option[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:-3px;font-weight:700}
+
+.g-result{padding:24px;text-align:center;margin:15px 0}.g-result-percent{font-size:clamp(36px,14vw,66px);line-height:1.04;display:block;margin:10px 0;color:var(--fg)}.g-result button{display:block;width:100%;margin-top:8px;min-height:44px}.g-error-entry{margin:8px 0;align-items:center;gap:10px}.g-error-entry div{min-width:0;overflow-wrap:anywhere}.g-error-entry small{display:block;margin-top:3px}.g-error-entry button{flex:none;min-height:44px}.g-lesson-score{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px 12px;padding:12px;margin:6px 0 12px}.g-mini-scene{display:block;width:100%;height:auto;max-height:147px;object-fit:cover;border-radius:16px;margin:8px 0 12px}.g-mini-exercise{width:min(100%,410px);max-height:100px;margin:0 auto 10px;}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
 <style>
@@ -1817,6 +1819,203 @@ function gPlaceFreeTrain(l){
   if(i>=0)D.lessons.splice(i+1,0,l);
   else D.lessons.push(l);
 }
+
+/* Private learning results and targeted retry. No leaderboard bonuses for retries. */
+var gPracticeKinds={study:"Карточки",quiz:"Тест",sent:"Фразы",dict:"Диктант"};
+function gPracticeType(p){return p.t==="sent"||p.t==="dict"?p.t:p.t==="study"?"study":"quiz"}
+function gReviewData(){
+  var d=D.practiceV1;
+  if(!d||typeof d!=="object"||Array.isArray(d))d=D.practiceV1={};
+  if(!Array.isArray(d.errors))d.errors=[];
+  if(!d.last||typeof d.last!=="object"||Array.isArray(d.last))d.last={};
+  return d;
+}
+function gMistakeKey(type,c){return JSON.stringify([type,c.side,String(c.w.it).normalize("NFC").toLowerCase(),String(c.w.ru).normalize("NFC").toLowerCase()])}
+function gPracticeMark(p,c,ok){
+  var type=gPracticeType(p),key=gMistakeKey(type,c),db=gReviewData();
+  var e=db.errors.find(function(x){return x&&x.key===key});
+  if(!ok||e){
+    if(!e){
+      e={key:key,t:type,side:c.side,it:String(c.w.it),ru:String(c.w.ru),l:Number.isSafeInteger(p.lessonId)?p.lessonId:null,isSent:!!c.w.isSent,miss:0};
+      db.errors.push(e);
+    }
+    if(!ok)e.miss=Math.min(9999,(Number(e.miss)||0)+1);
+    e.last=Date.now();e.wrong=!ok;
+    if(db.errors.length>80){
+      db.errors.sort(function(a,b){return Number(b.wrong)-Number(a.wrong)||b.last-a.last});
+      db.errors.length=80;
+    }
+  }
+  if(!ok&&p.t==="study")(p.err||(p.err=[])).push(c);
+}
+function gRecordResult(p){
+  if(p.retry||!Number.isSafeInteger(p.lessonId)||!p.n)return;
+  var all=gReviewData().last;
+  all[p.lessonId]={t:gPracticeType(p),ok:p.t==="study"?p.known:p.ok,n:p.n,time:Date.now()};
+  var ids=Object.keys(all).sort(function(a,b){return all[b].time-all[a].time});
+  ids.slice(90).forEach(function(id){delete all[id]});
+}
+function gPracticePct(ok,n){return n>0?Math.round(ok*100/n):0}
+function gResultReturn(p){
+  if(p.back==="errors")return "errors";
+  return Number.isSafeInteger(p.lessonId)&&D.lessons.some(function(x){return x.id===p.lessonId})?"lesson":"home";
+}
+function gLeaveResult(){
+  var p=view==="study"?S:P;
+  var back=gResultReturn(p);
+  go(back,back==="lesson"?p.lessonId:undefined);
+}
+function gPracticeResult(p){
+  var n=p.n||0,ok=p.t==="study"?p.known:p.ok,wrong=(p.err||[]).length;
+  var back=gResultReturn(p),banner=p.retry?"Работа над ошибками":"Тренировка завершена";
+  var captions=p.t==="study"&&!p.retry?"Знаю с первого прохода":p.retry?"Верно в повторе":"Верно с первой попытки";
+  var canPractice=p.t==="study"&&!p.retry&&back==="lesson"&&(D.lessons.find(function(l){return l.id===p.lessonId}).sents||[]).length;
+  return '<section class="glass g-result" aria-label="Результат тренировки"><div class="mut">'+esc(gPracticeKinds[gPracticeType(p)])+'</div><h1>'+banner+'</h1>'+
+    '<strong class="g-result-percent">'+gPracticePct(ok,n)+'%</strong><p>'+captions+': <b>'+ok+' из '+n+'</b></p>'+
+    (p.retry&&p.original?'<p class="mut">Первый проход: '+gPracticePct(p.original.ok,p.original.n)+'% ('+p.original.ok+' из '+p.original.n+').</p>':'')+
+    (wrong?'<button class="p" onclick="gRepeatMistakes()">Повторить ошибки ('+wrong+')</button>':'<p class="mut">'+(p.retry?"Ошибки этого повтора исправлены.":"В этой тренировке ошибок нет.")+'</p>')+
+    (canPractice?'<button onclick="gSpiralPhrases()">Закрепить фразами</button>':'')+
+    '<button onclick="gLeaveResult()">'+(back==="lesson"?"К уроку":back==="errors"?"К моим ошибкам":"На главную")+'</button></section>';
+}
+function gStartMistakeRun(type,q,source,back){
+  if(!q||!q.length)return;
+  var lid=source.lessonId,lesson=D.lessons.find(function(x){return x.id===lid});
+  if(lesson)cur=lid;
+  gAudioStop();
+  var keep=source.original||(!source.retry&&source.n?{ok:source.t==="study"?source.known:source.ok,n:source.n}:null);
+  var list=q.map(function(c){return {w:c.w,side:c.side,firstTry:true}});
+  if(type==="study"){
+    S={t:"study",q:list,n:list.length,known:0,err:[],flip:false,retry:true,isGlobal:!lesson,lessonId:lesson?lid:null,original:keep,back:back};
+    view="study";gStudySpeakFront();render();window.scrollTo(0,0);return;
+  }
+  P={t:type,q:list,n:list.length,i:0,ok:0,err:[],res:null,pool:source.pool||allw(),hard:!!source.hard,
+     retry:true,lessonId:lesson?lid:null,original:keep,back:back};
+  setQ();view="game";
+  if(P.t==="dict"||P.q[0].side==="it")say(P.q[0].w.it);
+  render();window.scrollTo(0,0);
+}
+function gRepeatMistakes(){
+  var p=view==="study"?S:P;
+  if(p)gStartMistakeRun(gPracticeType(p),p.err,p,p.back);
+}
+function gReviewErrors(){
+  return gReviewData().errors.filter(function(e){
+    return e&&Object.prototype.hasOwnProperty.call(gPracticeKinds,e.t)&&e.miss>0&&typeof e.it==="string"&&typeof e.ru==="string";
+  }).slice().sort(function(a,b){return b.miss-a.miss||Number(b.wrong)-Number(a.wrong)||b.last-a.last});
+}
+function gRepeatSaved(i){
+  var e=gReviewErrors()[i];if(!e)return;
+  var l=D.lessons.find(function(x){return x.id===e.l});
+  var candidates=(e.t==="sent"||e.isSent)
+    ?(l?l.sents:[]).concat(D.lessons.flatMap(function(x){return x.sents||[]}))
+    :(l?l.words:[]).concat(allw());
+  var found=candidates.find(function(w){return w&&w.it===e.it&&w.ru===e.ru});
+  if(e.isSent)found=Object.assign({},found||{it:e.it,ru:e.ru},{isSent:true});
+  if(!found)found={it:e.it,ru:e.ru};
+  gStartMistakeRun(e.t,[{w:found,side:e.side}],{lessonId:l?l.id:null,retry:true,pool:allw()},"errors");
+}
+function gErrorsPage(){
+  var rows=gReviewErrors();
+  return '<button class="l" onclick="go(\'words\')">← К словам</button><h1>Мои ошибки</h1><p class="mut">Сначала то, в чём ошибаешься чаще. Правильный повтор меняет статус, но не стирает историю ошибок.</p>'+
+    (rows.length?rows.map(function(e,i){
+      return '<div class="glass-sm w g-error-entry"><div><b>'+esc(e.it)+'</b><span class="mut">'+esc(e.ru)+'</span><small class="mut">'+esc(gPracticeKinds[e.t])+' · '+(e.side==="ru"?"РУ → ИТ":e.side==="it"?"ИТ → РУ":"на слух")+' · Ошибок: '+Number(e.miss)+' · '+(e.wrong?"На повторение":"Исправлено")+'</small></div><button class="x" onclick="gRepeatSaved('+i+')">Повторить</button></div>';
+    }).join(""):'<div class="glass g-stat">Пока ошибок нет. Здесь появятся слова и фразы из новых тренировок.</div>');
+}
+function gScene(purpose,id){
+  if(Number(id)!==9501)return "";
+  return '<img class="g-mini-scene '+(purpose==="exercise"?"g-mini-exercise":"")+'" src="/scenes/station-v1.webp" width="800" height="260" alt="" decoding="async" fetchpriority="low">';
+}
+answer=function(ok){
+  if(!S||!S.flip||!S.q.length)return;
+  gAudioStop();
+  var c=S.q.shift();S.t="study";
+  gPracticeMark(S,c,ok);
+  if(!S.retry){
+    if(S.twoWay)gTrackPair(S.stats,c.w,c.side,ok);
+    else if(c.firstTry)markSRS(c.w,ok);
+  }
+  if(ok){S.known++;if(!S.retry&&c.firstTry)addXP(S.twoWay?2:5)}
+  S.flip=false;
+  if(!S.q.length){
+    if(!S.retry){
+      if(S.twoWay)gFinishPairs(S.stats);
+      if(S.lessonId)D.completed[S.lessonId]=(D.completed[S.lessonId]||0)+1;
+      gRecordResult(S);addXP(S.twoWay?15:25);gComplete();
+    }
+  }else gStudySpeakFront();
+  save();render();
+  if(!S.q.length)window.scrollTo(0,0);
+};
+fin=function(ok){
+  if(!P||P.res!==null||P.i>=P.q.length)return;
+  var c=P.q[P.i];P.res=ok;
+  gVerdictTone(ok);gPracticeMark(P,c,ok);
+  if(!P.retry){
+    if(P.twoWay)gTrackPair(P.stats,c.w,c.side,ok);
+    else if(P.t!=="sent"&&!c.w.isSent)markSRS(c.w,ok);
+  }
+  if(ok){
+    P.ok++;
+    if(!P.retry)addXP(P.twoWay?2:P.t==="dict"?10:6);
+  }else P.err.push(c);
+  P.combo=ok?(P.combo||0)+1:0;
+  save();render();
+  if(!P.retry&&P.combo&&P.combo%5===0)gMicio("Ottimo! "+P.combo+" верных подряд");
+};
+nxt=function(){
+  if(!P||P.res===null||P.i>=P.q.length)return;
+  P.i++;setQ();
+  if(P.i>=P.q.length){
+    gAudioStop();
+    if(!P.retry){
+      if(P.twoWay)gFinishPairs(P.stats);
+      if(P.lessonId)D.completed[P.lessonId]=(D.completed[P.lessonId]||0)+1;
+      gRecordResult(P);addXP(30);gComplete();
+    }
+    save();render();window.scrollTo(0,0);return;
+  }
+  if(P.t==="dict"||P.q[P.i].side==="it")say(P.q[P.i].w.it);
+  render();
+};
+again=gRepeatMistakes;
+var gPracticeRender=render;render=function(){
+  gPracticeRender();
+  if(view==="game"&&P&&P.i>=P.q.length){app.innerHTML=gPracticeResult(P);return}
+  if(view==="study"&&S&&!S.q.length){S.t="study";app.innerHTML=gPracticeResult(S);return}
+  if(view==="study"&&S){
+    var p=app.querySelector(".row .mut");
+    if(p)p.textContent="Карточка "+(S.n-S.q.length+1)+" / "+S.n;
+    var bar=app.querySelector(".bar i");
+    if(bar)bar.style.width=((S.n-S.q.length)/S.n*100)+"%";
+  }
+  if(view==="errors"){
+    app.innerHTML=gErrorsPage();
+    var tab=document.querySelector("#g-nav button[onclick=\"go('words')\"]");if(tab)tab.classList.add("active");
+  }
+  if(view==="words"){
+    var box=document.createElement("section");box.className="glass-sm g-source-box";
+    box.innerHTML='<button class="item" onclick="go(\'errors\')"><span><strong>Мои ошибки</strong><small class="mut">Что стоит повторить</small></span><span aria-hidden="true">›</span></button>';
+    var title=app.querySelector("h1");if(title)title.after(box);else app.prepend(box);
+  }
+  if(view==="lesson"&&L()){
+    var html=gScene("lesson",L().id),last=gReviewData().last[L().id];
+    if(last&&last.n>0){
+      html+='<div class="glass-sm g-lesson-score"><b>Последняя тренировка: '+gPracticePct(last.ok,last.n)+'%</b><span class="mut">'+esc(gPracticeKinds[last.t]||"Тренировка")+' · '+gRaceN(last.ok)+' из '+gRaceN(last.n)+'</span></div>';
+    }
+    var heading=app.querySelector("h1");
+    if(heading&&html)heading.insertAdjacentHTML("afterend",html);
+  }
+  if(view==="game"&&P&&P.t==="sent"&&P.res===null){
+    var question=P.q[P.i],sceneLesson=D.lessons.find(function(l){return l.id===9501});
+    var isStation=question&&sceneLesson&&(sceneLesson.sents||[]).some(function(w){return w.it===question.w.it&&w.ru===question.w.ru});
+    var card=app.querySelector(".card"),scene=isStation?gScene("exercise",9501):"";
+    if(card&&scene)card.insertAdjacentHTML("afterbegin",scene);
+  }
+  if((view==="study"&&S&&S.back==="errors")||(view==="game"&&P&&P.back==="errors")){
+    var exit=app.querySelector(".row button.l");
+    if(exit)exit.setAttribute("onclick","go('errors')");
+  }
+};
 
 load(function(){
   gSeedBook();
