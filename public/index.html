@@ -717,14 +717,17 @@ function gLocalItalian(t,slow,id,manual,onEnd){
     if(id===gItalianPlayId&&manual)toast("Для озвучки своих слов нужен итальянский голос на устройстве.");
   }
 }
-function gItalianPlay(t,slow,manual,sequence){
+function gItalianPlay(t,slow,manual,sequence,recordedOnly){
   gAudioStop();
   var id=gItalianPlayId;
   var clip=gAudioUrl(t);
-  var next=sequence&&sequence.length?function(){gItalianPlay(sequence[0],slow,manual,sequence.slice(1))}:null;
-  if(!clip){gLocalItalian(String(t),slow,id,manual,next);return;}
+  var next=sequence&&sequence.length?function(){gItalianPlay(sequence[0],slow,manual,sequence.slice(1),recordedOnly)}:null;
+  if(!clip){
+    if(recordedOnly){if(manual)toast("Для этой фразы пока нет записи курса.");return}
+    gLocalItalian(String(t),slow,id,manual,next);return;
+  }
   var warm=gAudioWarmCache.has(clip)||(gPlayingClipSource===clip&&gItalianAudio&&gItalianAudio.readyState>=2);
-  if(!manual&&!warm&&gPreferredLocalItalian()){
+  if(!recordedOnly&&!manual&&!warm&&gPreferredLocalItalian()){
     gLocalItalian(String(t),slow,id,manual,next);
     gAudioWarm([String(t)]);
     return;
@@ -734,6 +737,7 @@ function gItalianPlay(t,slow,manual,sequence){
     if(id!==gItalianPlayId||failed)return;
     failed=true;
     a.onended=null;a.onplaying=null;a.pause();
+    if(recordedOnly){if(manual)toast("Не загрузилась запись курса. Нажми «Озвучить фразу» ещё раз.");return}
     gLocalItalian(String(t),slow,id,manual,next);
   };
   a.onplaying=function(){if(id===gItalianPlayId){gSpeechStartedId=id;gApplyClipPace(a,t,slow,id)}};
@@ -758,6 +762,14 @@ function gItalianPlay(t,slow,manual,sequence){
 }
 function say(t,slow,manual){
   if(gAudioKey(t))gItalianPlay(t,!!slow,!!manual);
+}
+// Do not substitute the device's voice in the phrase-building exercise.
+function gPlayCoursePhrase(t,slow,manual){
+  if(gAudioKey(t||""))gItalianPlay(t,!!slow,!!manual,null,true);
+}
+function gReplayBuiltPhrase(){
+  if(view!=="game"||!P||P.t!=="sent"||P.res===null||P.i>=P.q.length)return;
+  gPlayCoursePhrase(P.q[P.i].w.it,false,true);
 }
 function gSayLessonWords(){
   var terms=L().words.map(function(x){return x.it}).filter(function(t){return !!gAudioKey(t)});
@@ -1016,6 +1028,7 @@ function setQ(){
   if(P.i>=P.q.length)return;
   var c=P.q[P.i];
   if(P.t==="sent"){
+    gAudioWarm(P.q.slice(P.i,P.i+4).map(function(q){return q.w.it}));
     P.target=gSentenceTokens(c.w.it);
     P.tk=gSentenceBank(P.target,c.w);
     P.ord=shuffle(P.tk.map(function(_,i){return i}));
@@ -1463,7 +1476,7 @@ function rGame(){
   }
 
   var canSpeak=(P.t!=="dict")&&((P.t!=="sent"&&(c.side==="it"||r!==null))||(P.t==="sent"&&r!==null));
-  h+='<div class="row" style="margin-top:12px"><button onclick="hint()">'+gSticker("bulb")+' Подсказка</button><button onclick="gram()">'+gSticker("book")+' Правила</button>'+(canSpeak?'<button onclick="say(P.q[P.i].w.it,false,true)">'+gSticker("speaker")+' Слушать</button>':'')+'</div>';
+  h+='<div class="row" style="margin-top:12px"><button onclick="hint()">'+gSticker("bulb")+' Подсказка</button><button onclick="gram()">'+gSticker("book")+' Правила</button>' +(canSpeak?(P.t==="sent"?'<button type="button" class="g-sentence-replay" onclick="gReplayBuiltPhrase()">'+gSticker("speaker")+' Озвучить фразу</button>':'<button onclick="say(P.q[P.i].w.it,false,true)">'+gSticker("speaker")+' Слушать</button>'):'')+'</div>';
   app.innerHTML=h;
   if((P.hard||P.t==="dict")&&r===null){var ty=document.getElementById("ty");if(ty)ty.focus();}
 }
@@ -1761,6 +1774,7 @@ function gVarietyDeck(q,id){
   var g={items:group.map(function(c){return{it:c.w.it,ru:c.w.ru}}),left:left,right:right,done:[],missed:[],sel:null,pending:null,
     first:mode==="it"||mode==="ru"?mode:null};
   group.forEach(function(c,i){c.gm=g;c.gmI=i});
+  gAudioWarm(g.items.map(function(w){return w.it}));
   var at=q.indexOf(group[0]),tail=q.slice(at).filter(function(c){return c.gm!==g});
   return q.slice(0,at).concat(group,tail);
 }
@@ -1797,7 +1811,9 @@ function gMatchPanel(g){
   if(pending){
     var w=g.items[pending.target],other=g.items[pending.other],col=pending.anchor==="it"?"ru":"it";
     html+='<div role="status" class="g-var-feedback">'+(pending.ok?'Верная пара: ':'Твой выбор: <span lang="'+col+'">'+esc(other[col])+'</span><br>Правильная пара: ')+
-      '<b lang="it">'+esc(w.it)+'</b> · <b lang="ru">'+esc(w.ru)+'</b></div>'+gVerdictDock(pending.ok,"gMatchNext()","g-card-choice-next");
+      '<b lang="it">'+esc(w.it)+'</b> · <b lang="ru">'+esc(w.ru)+'</b></div>'+
+      '<button class="g-cx-audio g-match-replay" type="button" onclick="gMatchReplay()">'+gSticker("speaker")+' Послушать правильное слово</button>'+
+      gVerdictDock(pending.ok,"gMatchNext()","g-card-choice-next");
   }
   return html;
 }
@@ -1807,6 +1823,8 @@ function gMatchPick(side,i,keyboard){
   if(!g||g.pending||!Number.isInteger(i)||i<0||i>=g.items.length||g.done.includes(i))return;
   if(!g.sel||g.sel.side===side){
     if(g.first&&side!==g.first)return;
+    // Start pronunciation in the original tap, not after rendering or grading.
+    if(side==="it")say(g.items[i].it);
     g.sel=g.sel&&g.sel.side===side&&g.sel.i===i?null:{side:side,i:i};
     render();
     if(keyboard){
@@ -1820,12 +1838,18 @@ function gMatchPick(side,i,keyboard){
   if(ix<0)return;
   // Free choice of starting tile: grade exactly the selected source's existing turn.
   var card=run.q[ix];if(ix)run.q.unshift(run.q.splice(ix,1)[0]);
+  // Only an Italian tile speaks. A Russian tap must not restart its partner,
+  // and a wrong Italian tap must not be replaced by the corrected word.
+  if(side==="it")say(g.items[i].it);
   card.side=g.sel.side;g.pending={target:target,other:i,anchor:g.sel.side,ok:ok};S.flip=true;
   gAnswerHaptic(ok);
-  gSpeakVerdict(ok,card.w.it);
   if(!S.retry)gInsightsGrade(ok);
   render();if(keyboard){var next=app.querySelector(".g-card-choice-next");if(next)next.focus({preventScroll:true})}
   gQueueAutoAdvance(ok,function(){return view==="study"&&S===run&&S.q[0]===card&&S.flip&&!!g.pending},gMatchNext,keyboard,'.g-match-cell:not(:disabled),.g-card-choice-option');
+}
+function gMatchReplay(){
+  var card=view==="study"&&S&&S.flip&&S.q[0],g=card&&card.gm,p=g&&g.pending;
+  if(p&&card.gmI===p.target)say(card.w.it,false,true);
 }
 function gMatchNext(){
   if(view!=="study"||!S||!S.flip||!S.q.length)return;
@@ -2895,7 +2919,8 @@ fin=function(ok){
   if(!P||P.res!==null||P.i>=P.q.length)return;
   var c=P.q[P.i];P.res=ok;
   gAnswerHaptic(ok);
-  gSpeakVerdict(ok,(P.t==="sent"||P.t==="quiz"&&c.side==="ru"||P.t==="dict"&&!ok)?c.w.it:null);
+  if(P.t==="sent")gPlayCoursePhrase(c.w.it,false,false);
+  else gSpeakVerdict(ok,(P.t==="quiz"&&c.side==="ru"||P.t==="dict"&&!ok)?c.w.it:null);
   if(!P.retry)gInsightsGrade(ok);
   gPracticeMark(P,c,ok);
   if(!P.retry){
