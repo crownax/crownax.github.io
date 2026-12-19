@@ -367,6 +367,8 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 .g-var-col{display:grid;grid-template-rows:auto;grid-auto-rows:1fr;gap:8px;align-content:start;min-width:0}
 .g-var-col .lb{margin:2px 0;text-align:center}
 .g-match-cell,.g-var-choices button{min-width:0;min-height:46px;line-height:1.2;padding:8px;overflow-wrap:anywhere;white-space:normal}
+.g-match-cell{position:relative;padding-inline:8px 26px}
+.g-match-mark{position:absolute;inset-inline-end:7px;top:50%;transform:translateY(-50%);pointer-events:none}
 .g-match-cell[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--ac);font-weight:750}
 .g-match-cell.is-done{opacity:.52}
 .g-match-cell.is-hit{opacity:1;border:2px solid #57946d}
@@ -1792,6 +1794,42 @@ function gVarietyPicPanel(c){
     return '<button type="button" lang="it" class="g-card-choice-option" data-haptic="verdict" onclick="gCardChoiceSelect('+i+',event.detail===0)">'+esc(t)+'</button>';
   }).join('')+'</div>';
 }
+function gStudyProgress(){
+  var p=app.querySelector(".row .mut");
+  if(p)p.textContent="Карточка "+(S.n-S.q.length+1)+" / "+S.n;
+  var bar=app.querySelector(".bar i");
+  if(bar)bar.style.width=((S.n-S.q.length)/S.n*100)+"%";
+}
+function gMatchTileState(g,side,i){
+  var pending=g.pending,done=g.done.includes(i),missed=g.missed.includes(i),
+    active=!!(g.sel&&g.sel.side===side&&g.sel.i===i),
+    correct=pending&&pending.target===i,wrong=pending&&side!==pending.anchor&&pending.other===i;
+  return {cls:"g-match-cell"+(done?" is-done":"")+(missed?" was-missed":"")+(correct?" is-hit":"")+(wrong?" is-miss":""),
+    active:active, verdict:!!(g.sel&&g.sel.side!==side),
+    disabled:!!(done||pending||(!g.sel&&g.first&&g.first!==side)),
+    mark:done?(missed?"↺":"✓"):"",
+    access:done?(missed?"На повторение: ":"Верно: "):""};
+}
+// Keep the live buttons (and their physical locations) for selection and fast
+// progression: only status attributes and reserved-position marks change.
+function gMatchRefresh(g,correctWord){
+  var panel=app.querySelector(".g-var-match");
+  if(!panel||panel.querySelectorAll(".g-match-cell").length!==g.items.length*2)return false;
+  panel.querySelectorAll(".g-match-cell").forEach(function(btn){
+    var state=gMatchTileState(g,btn.dataset.col,Number(btn.dataset.k));
+    ["is-done","was-missed","is-hit","is-miss"].forEach(function(name){
+      btn.classList.toggle(name,state.cls.indexOf(" "+name)>0);
+    });
+    btn.setAttribute("aria-pressed",String(state.active));btn.disabled=state.disabled;
+    if(state.verdict)btn.setAttribute("data-haptic","verdict");else btn.removeAttribute("data-haptic");
+    var mark=btn.querySelector(".g-match-mark"),access=btn.querySelector(".g-match-access");
+    if(mark.textContent!==state.mark)mark.textContent=state.mark;
+    if(access.textContent!==state.access)access.textContent=state.access;
+  });
+  if(correctWord)panel.querySelector(".g-match-announcement").textContent="Верно: "+correctWord;
+  return true;
+}
+
 function gMatchPanel(g){
   var pending=g.pending;
   var html='<section class="glass g-var g-var-match" aria-label="Сопоставление слов"><div class="lb">СЛОВА В ПАРАХ</div><h2>Найди пары</h2>'+
@@ -1799,21 +1837,19 @@ function gMatchPanel(g){
   ["it","ru"].forEach(function(side){
     var label=side==="it"?"Итальянский":"Русский",order=side==="it"?g.left:g.right;
     html+='<div class="g-var-col" role="group" aria-label="'+label+'"><div class="lb">'+label+'</div>'+order.map(function(i){
-      var done=g.done.includes(i),missed=g.missed.includes(i),active=g.sel&&g.sel.side===side&&g.sel.i===i;
-      var correct=pending&&pending.target===i,wrong=pending&&!pending.ok&&side!==pending.anchor&&pending.other===i;
-      var disabled=done||!!pending||(!g.sel&&g.first&&g.first!==side);
-      return '<button type="button" lang="'+side+'" class="g-match-cell'+(done?' is-done':'')+(missed?' was-missed':'')+(correct?' is-hit':'')+(wrong?' is-miss':'')+'" data-col="'+side+'" data-k="'+i+'"'+
-        (g.sel&&g.sel.side!==side?' data-haptic="verdict"':'')+' aria-pressed="'+(!!active)+'"'+(disabled?' disabled':'')+
-        ' onclick="gMatchPick(this.dataset.col,Number(this.dataset.k),event.detail===0)">'+(done?(missed?'<span aria-hidden="true">↺ </span><span class="g-cx-sr" lang="ru">На повторение: </span>':'<span aria-hidden="true">✓ </span><span class="g-cx-sr" lang="ru">Верно: </span>'): '')+esc(g.items[i][side])+'</button>';
+      var state=gMatchTileState(g,side,i);
+      return '<button type="button" lang="'+side+'" class="'+state.cls+'" data-col="'+side+'" data-k="'+i+'"'+
+        (state.verdict?' data-haptic="verdict"':'')+' aria-pressed="'+state.active+'"'+(state.disabled?' disabled':'')+
+        ' onclick="gMatchPick(this.dataset.col,Number(this.dataset.k),event.detail===0)"><span class="g-match-mark" aria-hidden="true">'+state.mark+'</span><span class="g-match-access g-cx-sr" lang="ru">'+state.access+'</span>'+esc(g.items[i][side])+'</button>';
     }).join('')+'</div>';
   });
-  html+='</div></section>';
+  html+='</div><span class="g-match-announcement g-cx-sr" role="status" aria-atomic="true"></span></section>';
   if(pending){
     var w=g.items[pending.target],other=g.items[pending.other],col=pending.anchor==="it"?"ru":"it";
-    html+='<div role="status" class="g-var-feedback">'+(pending.ok?'Верная пара: ':'Твой выбор: <span lang="'+col+'">'+esc(other[col])+'</span><br>Правильная пара: ')+
+    html+='<div role="status" class="g-var-feedback">Твой выбор: <span lang="'+col+'">'+esc(other[col])+'</span><br>Правильная пара: '+
       '<b lang="it">'+esc(w.it)+'</b> · <b lang="ru">'+esc(w.ru)+'</b></div>'+
       '<button class="g-cx-audio g-match-replay" type="button" onclick="gMatchReplay()">'+gSticker("speaker")+' Послушать правильное слово</button>'+
-      gVerdictDock(pending.ok,"gMatchNext()","g-card-choice-next");
+      gVerdictDock(false,"gMatchNext(event.detail===0)","g-card-choice-next");
   }
   return html;
 }
@@ -1826,7 +1862,7 @@ function gMatchPick(side,i,keyboard){
     // Start pronunciation in the original tap, not after rendering or grading.
     if(side==="it")say(g.items[i].it);
     g.sel=g.sel&&g.sel.side===side&&g.sel.i===i?null:{side:side,i:i};
-    render();
+    if(!gMatchRefresh(g))render();
     if(keyboard){
       var next=app.querySelector(g.sel?'.g-match-cell[data-col="'+(side==="it"?"ru":"it")+'"]:not(:disabled)':'.g-match-cell[data-col="'+side+'"][data-k="'+i+'"]');
       if(next)next.focus({preventScroll:true});
@@ -1844,19 +1880,27 @@ function gMatchPick(side,i,keyboard){
   card.side=g.sel.side;g.pending={target:target,other:i,anchor:g.sel.side,ok:ok};S.flip=true;
   gAnswerHaptic(ok);
   if(!S.retry)gInsightsGrade(ok);
+  if(ok){gMatchNext(keyboard);return}
   render();if(keyboard){var next=app.querySelector(".g-card-choice-next");if(next)next.focus({preventScroll:true})}
-  gQueueAutoAdvance(ok,function(){return view==="study"&&S===run&&S.q[0]===card&&S.flip&&!!g.pending},gMatchNext,keyboard,'.g-match-cell:not(:disabled),.g-card-choice-option');
 }
 function gMatchReplay(){
   var card=view==="study"&&S&&S.flip&&S.q[0],g=card&&card.gm,p=g&&g.pending;
   if(p&&card.gmI===p.target)say(card.w.it,false,true);
 }
-function gMatchNext(){
+function gMatchNext(keyboard){
   if(view!=="study"||!S||!S.flip||!S.q.length)return;
   var c=S.q[0],g=c.gm,p=g&&g.pending;
   if(!p||p.target!==c.gmI||g.done.includes(p.target))return;
   gCancelAutoAdvance();g.done.push(p.target);if(!p.ok)g.missed.push(p.target);g.pending=null;g.sel=null;
   answer(p.ok);
+  if(keyboard){
+    var next=app.querySelector('.g-match-cell[data-col="'+(g.first||p.anchor)+'"]:not(:disabled)')||
+      app.querySelector(".g-study-tap,.g-card-choice-option,.g-result h1");
+    if(next){
+      if(next.tagName==="H1")next.tabIndex=-1;
+      next.focus({preventScroll:true});
+    }
+  }
 }
 
 function gClozeOptions(c,r){return c.cxOpts||(c.cxOpts=shuffle(r.slice(3,6)))}
@@ -2893,7 +2937,11 @@ function gScene(purpose,id){
 }
 answer=function(ok){
   if(!S||!S.flip||!S.q.length)return;
-  gAudioStop(true);
+  var group=ok===true&&S.q[0].gm;
+  var sameGrid=group&&S.q[1]&&S.q[1].gm===group;
+  // A correct match is committed without stopping the already playing word.
+  // A fresh pronunciation (or leaving the lesson) can take over normally.
+  if(!group)gAudioStop(true);
   var c=S.q.shift();S.t="study";
   gPracticeMark(S,c,ok);
   if(!S.retry){
@@ -2909,10 +2957,12 @@ answer=function(ok){
       gRecordResult(S);addXP((S.twoWay||S.topicLesson)?15:25);gComplete();
     }
     gAfterCue(null);
-  }else{
+  }else if(!sameGrid){
     gStudySpeakFront(); // Queued chimes never delay the new Italian prompt.
   }
-  save();render();
+  save();
+  if(!sameGrid||!gMatchRefresh(group,c.w.ru))render();
+  else gStudyProgress();
   if(!S.q.length)window.scrollTo(0,0);
 };
 fin=function(ok){
@@ -2961,12 +3011,7 @@ var gPracticeRender=render;render=function(){
   if(view==="profile"){gInsightsProfile();gSpeechPacePanel()}
   if(view==="game"&&P&&P.i>=P.q.length){app.innerHTML=gPracticeResult(P);return}
   if(view==="study"&&S&&!S.q.length){S.t="study";app.innerHTML=gPracticeResult(S);return}
-  if(view==="study"&&S){
-    var p=app.querySelector(".row .mut");
-    if(p)p.textContent="Карточка "+(S.n-S.q.length+1)+" / "+S.n;
-    var bar=app.querySelector(".bar i");
-    if(bar)bar.style.width=((S.n-S.q.length)/S.n*100)+"%";
-  }
+  if(view==="study"&&S)gStudyProgress();
   if(view==="errors"){
     app.innerHTML=gErrorsPage();
     var tab=document.querySelector("#g-nav button[onclick=\"go('words')\"]");if(tab)tab.classList.add("active");
