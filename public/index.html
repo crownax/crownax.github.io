@@ -342,6 +342,37 @@ body:has(.g-verdict-dock) #toast{bottom:calc(87px + env(safe-area-inset-bottom,0
 .g-insight-line{height:5px;border-radius:20px;overflow:hidden;background:var(--pill)}
 .g-insight-line i{height:100%;display:block;background:var(--ac);border-radius:20px}
 </style>
+<style>
+#g-sentence-picked-row{display:flex;flex-flow:row wrap;align-items:center;align-content:flex-start;gap:6px;min-height:60px;padding:8px;margin-bottom:6px}
+#g-sentence-picked-row .g-sentence-picked,.g-token-ghost{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%;margin:0;padding:8px 12px;min-height:44px}
+#g-sentence-picked-row .g-sentence-picked{position:relative;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+#g-sentence-picked-row .g-sentence-picked:disabled{cursor:default}
+.g-token-source{opacity:.55}
+.g-token-mark-l::before,.g-token-mark-r::after{content:"";position:absolute;top:3px;bottom:3px;width:3px;border-radius:4px;background:var(--text,#334c49);pointer-events:none}
+.g-token-mark-l::before{left:-5px}.g-token-mark-r::after{right:-5px}
+button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:none;opacity:.93;box-shadow:0 6px 16px #2223;transition:none;touch-action:none}
+.g-token-note,.g-token-controls{font-size:.84rem;margin:4px 0 10px}
+.g-token-controls summary{cursor:pointer;line-height:1.55}.g-token-controls label{display:block;margin:6px 0 3px}
+.g-token-controls select{max-width:100%;min-height:44px;font:inherit}.g-token-controls button{min-height:44px;margin:6px 5px 0 0}
+.g-token-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+</style>
+<style>.g-var{margin:14px 0 10px;padding:clamp(14px,4vw,25px)}
+.g-var h2{margin:6px 0;font-size:clamp(21px,5vw,29px);line-height:1.15}
+.g-var .mut{line-height:1.35;margin:5px 0 12px}
+.g-var-art{display:grid;place-items:center;min-height:110px;margin:6px 0 10px}
+.g-var-art svg{display:block;width:min(165px,100%);height:125px}
+.g-var-pic{text-align:center}.g-var-pic .mut{margin-bottom:0}
+.g-var-grid,.g-var-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.g-var-col{display:grid;grid-template-rows:auto;grid-auto-rows:1fr;gap:8px;align-content:start;min-width:0}
+.g-var-col .lb{margin:2px 0;text-align:center}
+.g-match-cell,.g-var-choices button{min-width:0;min-height:46px;line-height:1.2;padding:8px;overflow-wrap:anywhere;white-space:normal}
+.g-match-cell[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--ac);font-weight:750}
+.g-match-cell.is-done{opacity:.52}
+.g-match-cell.is-hit{opacity:1;border:2px solid #57946d}
+.g-match-cell.is-miss{opacity:1;border:2px dashed #b44f5d}
+.g-var-feedback{margin:10px 0;text-align:center;line-height:1.45;overflow-wrap:anywhere}
+</style>
 </head>
 <body>
 <!-- Italiano Giardino sticker set, shared across every screen. -->
@@ -556,12 +587,70 @@ function gAudioWarmPump(){
     });
   }
 }
+// Device-only preference: no new API, third-party voice or learning-data writes.
+var gSpeechPaces={calm:{label:"Медленный",rate:0.72},learner:{label:"Учебный",rate:0.84},natural:{label:"Исходный",rate:1}};
+var gSpeechPaceKey="italiano-speech-pace-v1",gSpeechPace="learner",gSpeechExpectedUntil=0;
+function gValidSpeechPace(p){return Object.prototype.hasOwnProperty.call(gSpeechPaces,p)}
+try{var gStoredSpeechPace=localStorage.getItem(gSpeechPaceKey);if(gValidSpeechPace(gStoredSpeechPace))gSpeechPace=gStoredSpeechPace}catch(e){}
+function gSpeechSyllables(text){
+  // Rough density only: vowel groups are not a phonetic transcription.
+  return (String(text).toLowerCase().normalize("NFC").match(/[aeiouàáèéìíòóùú]+/g)||[]).length;
+}
+function gSpeechRate(text,slow,measuredSeconds){
+  var rate=gSpeechPaces[gSpeechPace].rate;
+  // Only tame an unusually rushed *phrase*. Never accelerate a careful source.
+  // Limit correction (vowel groups and recordings' leading/trailing silences are approximate).
+  if(gSpeechPace!=="natural"&&Number.isFinite(measuredSeconds)&&measuredSeconds>0.15&&/\S\s+\S/.test(String(text).trim())){
+    var syllables=gSpeechSyllables(text);
+    if(syllables>=4)rate*=Math.max(0.78,Math.min(1,5.15/(syllables/measuredSeconds)));
+  }
+  if(slow)rate*=0.78;
+  return Math.max(0.5,Math.round(rate*1000)/1000);
+}
+function gSpeechSetExpected(text,rate,secs){
+  var duration=Number.isFinite(secs)&&secs>0?secs:(gSpeechSyllables(text)/3.7+0.3);
+  gSpeechExpectedUntil=Date.now()+Math.min(16000,Math.max(900,duration*1000/rate+480));
+}
+function gApplyClipPace(a,text,slow,id){
+  if(gItalianPlayId!==id||gCuePending)return;
+  var rate=gSpeechRate(text,slow,a.readyState>=1?a.duration:NaN);
+  if("preservesPitch" in a)a.preservesPitch=true;
+  if("webkitPreservesPitch" in a)a.webkitPreservesPitch=true;
+  if(a.defaultPlaybackRate!==rate)a.defaultPlaybackRate=rate;
+  if(a.playbackRate!==rate)a.playbackRate=rate;
+  gSpeechSetExpected(text,rate,a.readyState>=1?a.duration:NaN);
+}
+function gSetSpeechPace(p,group){
+  if(!gValidSpeechPace(p))return;
+  gSpeechPace=p;
+  try{localStorage.setItem(gSpeechPaceKey,p)}catch(e){}
+  if(group)group.querySelectorAll("button[data-pace]").forEach(function(b){
+    var active=b.dataset.pace===p;
+    b.setAttribute("aria-pressed",String(active));b.classList.toggle("p",active);
+  });
+}
+function gSpeechPacePanel(){
+  if(document.getElementById("g-speech-pace"))return;
+  var box=document.createElement("section");box.className="glass-sm";box.id="g-speech-pace";
+  box.style.cssText="padding:14px;margin:12px 0";
+  box.innerHTML='<h2 style="margin:0 0 4px">Темп озвучки</h2><p class="mut" style="margin:0 0 10px">Для карточек, диктантов и примеров. Кнопка «Медленно» даёт ещё более медленный повтор.</p><div role="group" aria-label="Темп озвучки" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px"></div><button type="button" class="x" style="min-height:44px;margin-top:8px">Послушать пример</button>';
+  var group=box.querySelector('[role="group"]');
+  Object.keys(gSpeechPaces).forEach(function(key){
+    var b=document.createElement("button"),active=gSpeechPace===key;b.type="button";b.dataset.pace=key;
+    b.textContent=gSpeechPaces[key].label;b.className=active?"p":"";b.style.cssText="min-height:44px;padding:5px 2px;font-size:13px";
+    b.setAttribute("aria-pressed",String(active));b.onclick=function(){gSetSpeechPace(key,group)};group.appendChild(b);
+  });
+  box.querySelector("button.x").onclick=function(){say("Buongiorno",false,true)};
+  var title=app.querySelector("h1");if(title)title.after(box);else app.prepend(box);
+}
+
 var gPlayingClipSource=null,gPlayingBlobUrl=null;
 function gAudioStop(keepCue){
   if(gCuePending&&keepCue)return;
   if(gCuePending){clearTimeout(gCuePending.timer);gCuePending=null;}
-  ++gItalianPlayId;
+  ++gItalianPlayId;gSpeechExpectedUntil=0;
   if(gItalianAudio){
+    gItalianAudio.onloadedmetadata=null;
     gItalianAudio.onended=null;
     gItalianAudio.onerror=null;
     gItalianAudio.pause();
@@ -586,9 +675,9 @@ function gLocalItalian(t,slow,id,manual,onEnd){
     var voice=voices.find(function(v){return /^it[-_]it$/i.test(v.lang)})||voices[0];
     if(!voice)throw Error();
     var u=new SpeechSynthesisUtterance(t);
-    u.voice=voice;u.lang=voice.lang;u.rate=slow?0.65:0.88;
+    u.voice=voice;u.lang=voice.lang;u.rate=gSpeechRate(t,slow);gSpeechSetExpected(t,u.rate);
     gItalianUtterance=u;
-    u.onerror=function(){if(id===gItalianPlayId&&manual)toast("Не удалось воспроизвести итальянский голос устройства.")};
+    u.onerror=function(){if(id===gItalianPlayId){gItalianUtterance=null;if(manual)toast("Не удалось воспроизвести итальянский голос устройства.")}};
     u.onend=function(){if(id===gItalianPlayId){gItalianUtterance=null;if(onEnd)onEnd()}};
     speechSynthesis.speak(u);
   }catch(e){
@@ -617,7 +706,8 @@ function gItalianPlay(t,slow,manual,sequence){
   }else if(a.readyState>0){
     try{a.currentTime=0}catch(e){}
   }
-  a.defaultPlaybackRate=a.playbackRate=slow?0.72:1;
+  a.onloadedmetadata=function(){gApplyClipPace(a,t,slow,id)};
+  gApplyClipPace(a,t,slow,id);
   var playing=a.play();
   if(playing&&playing.catch)playing.catch(function(err){
     if(id!==gItalianPlayId||(err&&err.name==="AbortError"))return;
@@ -726,7 +816,7 @@ function setMode(m){gCancelAutoAdvance();mode=m;render()}
 /* Карточки */
 function gStudySpeakFront(){
   var card=S&&S.q[0];
-  if(card&&!gClozeOf(card,S.lessonId)&&card.side==="it")say(card.w.it);
+  if(card&&!card.gm&&!card.gp&&!gClozeOf(card,S.lessonId)&&card.side==="it")say(card.w.it);
 }
 function start(customList,title){
   var w=customList||L().words;
@@ -754,7 +844,7 @@ function startReview(){
 }
 
 function flip(skipPronunciation){
-  if(view!=="study"||!S||S.flip||!S.q.length||gClozeOf(S.q[0],S.lessonId))return;
+  if(view!=="study"||!S||S.flip||!S.q.length||S.q[0].gm||S.q[0].gp||gClozeOf(S.q[0],S.lessonId))return;
   var fromCard=document.activeElement&&document.activeElement.classList.contains("g-study-tap");
   // Start playback inside the original iOS tap, before any DOM updates.
   var card=S.q[0];
@@ -983,6 +1073,128 @@ function tap(i){
   if(P.res!==null||P.ch.length>=P.target.length||!Number.isInteger(i)||i<0||i>=P.tk.length||P.ch.indexOf(i)>=0)return;
   P.ch.push(i);render();
 }
+// The bank index (not the displayed word or its current position) identifies a chip.
+function gTokenChoices(){return P.ch.map(function(id,k){return '<option value="'+id+'">'+(k+1)+'. '+esc(P.tk[id])+'</option>'}).join('')}
+function gPickedRowMarkup(r){
+  var h='<div id="g-sentence-picked-row" class="glass-sm" role="group" aria-label="Ваше предложение">'+P.ch.map(function(id,k){return '<button type="button" class="g-sentence-picked" data-token-id="'+id+'" '+(r!==null?'disabled ':'aria-describedby="g-token-guide" aria-keyshortcuts="ArrowLeft ArrowRight" ')+'aria-label="'+esc(P.tk[id])+', слово '+(k+1)+' из '+P.ch.length+'" onclick="gRemovePicked('+id+')"><span lang="it">'+esc(P.tk[id])+'</span></button>'}).join('')+'</div>';
+  if(r!==null)return h;
+  h+='<p id="g-token-guide" class="mut g-token-note">Перетащи слово на новое место. Нажатие вернёт его вниз. <span class="g-token-sr">На клавиатуре: стрелки влево и вправо.</span></p>';
+  if(P.ch.length>1)h+='<details class="g-token-controls"><summary>Переставить без перетаскивания</summary><label for="g-token-choice">Выбери слово</label><select id="g-token-choice" onchange="gTokenSync(this.value)">'+gTokenChoices()+'</select> <button type="button" id="g-token-earlier" onclick="gTokenNudge(-1)" disabled>← Раньше</button><button type="button" id="g-token-later" onclick="gTokenNudge(1)">Позже →</button></details>';
+  return h+'<span class="g-token-sr" id="g-token-status" role="status"></span>';
+}
+function gTokenReady(){return view==="game"&&P&&P.t==="sent"&&P.res===null}
+function gRemovePicked(id){if(!gTokenReady())return;var k=P.ch.indexOf(id);if(k!==-1)untap(k)}
+function gTokenSync(id){
+  var sel=document.getElementById("g-token-choice");if(!sel)return;
+  sel.value=String(id);var k=P.ch.indexOf(+sel.value);
+  document.getElementById("g-token-earlier").disabled=k<=0;
+  document.getElementById("g-token-later").disabled=k<0||k>=P.ch.length-1;
+}
+function gTokenNudge(by){if(!gTokenReady())return;var id=+document.getElementById("g-token-choice").value;gTokenMove(id,P.ch.indexOf(id)+by,false)}
+function gTokenMove(id,to,keyboard){
+  if(!gTokenReady()||!Number.isInteger(to)||to<0||to>=P.ch.length)return;
+  var from=P.ch.indexOf(id),row=document.getElementById('g-sentence-picked-row');
+  if(from<0||from===to||!row)return;
+  var b=row.querySelector('[data-token-id="'+id+'"]');if(!b)return;
+  P.ch.splice(from,1);P.ch.splice(to,0,id);
+  var next=P.ch[to+1];row.insertBefore(b,next==null?null:row.querySelector('[data-token-id="'+next+'"]'));
+  Array.from(row.children).forEach(function(btn,k){btn.setAttribute("aria-label",P.tk[P.ch[k]]+", слово "+(k+1)+" из "+P.ch.length)});
+  var sel=document.getElementById("g-token-choice");
+  if(sel){sel.innerHTML=gTokenChoices();gTokenSync(id)}
+  var status=document.getElementById("g-token-status");if(status)status.textContent=P.tk[id]+": "+(to+1)+" из "+P.ch.length;
+  if(keyboard)b.focus({preventScroll:true});
+}
+(function(){
+  var drag=null,skip=null;
+  function token(el){return el&&el.closest&&el.closest('#g-sentence-picked-row button[data-token-id]:not(:disabled)')}
+  function valid(d){return d.row.isConnected&&gTokenReady()&&P===d.session&&P.i===d.question&&P.ch.includes(d.id)}
+  function resetMark(d){if(d.mark){d.mark.classList.remove("g-token-mark-l","g-token-mark-r");d.mark=null}}
+  function cleanup(d){
+    if(d.raf)cancelAnimationFrame(d.raf);resetMark(d);d.btn.classList.remove("g-token-source");
+    if(d.ghost)d.ghost.remove();drag=null;
+    try{if(d.btn.hasPointerCapture(d.pointer))d.btn.releasePointerCapture(d.pointer)}catch(_){}
+  }
+  function target(d){
+    var box=d.row.getBoundingClientRect(),x=d.x,y=d.y;
+    if(x<box.left-12||x>box.right+12||y<box.top-16||y>box.bottom+16)return null;
+    // Flex-wrap rows need separate hit regions: a short last line is never
+    // shadowed by the final chip on the (longer) preceding line.
+    var rows=[];
+    Array.from(d.row.children).forEach(function(btn){
+      var rect=btn.getBoundingClientRect(),last=rows[rows.length-1],mid=rect.top+rect.height/2;
+      if(!last||Math.abs(last.mid-mid)>3)rows.push(last={mid:mid,chips:[]});
+      last.chips.push({btn:btn,mid:rect.left+rect.width/2});
+    });
+    if(!rows.length)return null;
+    var rr=rows.reduce(function(a,b){return Math.abs(b.mid-y)<Math.abs(a.mid-y)?b:a});
+    var right=rr.chips.find(function(ch){return x<ch.mid}),near=(right||rr.chips[rr.chips.length-1]).btn;
+    var slot=P.ch.indexOf(+near.dataset.tokenId)+(right?0:1);
+    var from=P.ch.indexOf(d.id);return {to:slot-(from<slot?1:0),btn:near,side:right?'l':'r'};
+  }
+  function paint(d){
+    if(!valid(d)){cleanup(d);return}
+    d.ghost.style.transform="translate3d("+Math.round(d.x-d.offsetX)+"px,"+Math.round(d.y-d.offsetY)+"px,0)";
+    var t=target(d);resetMark(d);
+    if(t&&t.to!==P.ch.indexOf(d.id)){d.mark=t.btn;t.btn.classList.add("g-token-mark-"+t.side)}
+  }
+  function tick(d){
+    if(drag!==d)return;
+    if(!valid(d)){cleanup(d);return}
+    // Scroll a long answer within the viewport, but never scroll down past it.
+    var row=d.row.getBoundingClientRect(),h=window.innerHeight;
+    var dy=d.y<48&&row.top<0?-Math.min(14,(48-d.y)/3):d.y>h-48&&row.bottom>h?Math.min(14,(d.y-h+48)/3):0;
+    if(dy){window.scrollBy(0,dy);paint(d)}
+    d.raf=requestAnimationFrame(function(){tick(d)});
+  }
+  document.addEventListener("pointerdown",function(e){
+    if(!e.isPrimary||e.button!==0)return;skip=null;
+    var btn=token(e.target);
+    if(!btn||!gTokenReady()||P.ch.length<2||drag)return;
+    var r=btn.getBoundingClientRect();
+    drag={session:P,question:P.i,row:btn.parentElement,btn:btn,id:+btn.dataset.tokenId,pointer:e.pointerId,
+      startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,offsetX:e.clientX-r.left,offsetY:e.clientY-r.top,started:false};
+    try{btn.setPointerCapture(e.pointerId)}catch(_){}
+  },true);
+  document.addEventListener("pointermove",function(e){
+    var d=drag;if(!d||e.pointerId!==d.pointer)return;
+    if(!valid(d)){cleanup(d);return}d.x=e.clientX;d.y=e.clientY;
+    if(!d.started){
+      if(Math.hypot(d.x-d.startX,d.y-d.startY)<7)return;
+      d.started=true;d.btn.classList.add('g-token-source');
+      var g=document.createElement('button'),r=d.btn.getBoundingClientRect();
+      g.type="button";g.className="g-token-ghost";g.tabIndex=-1;g.setAttribute("aria-hidden","true");g.textContent=d.btn.textContent;
+      g.style.width=r.width+"px";g.style.height=r.height+"px";document.body.appendChild(g);d.ghost=g;
+      d.raf=requestAnimationFrame(function(){tick(d)});
+    }
+    if(e.cancelable)e.preventDefault();paint(d);
+  },{capture:true,passive:false});
+  document.addEventListener("pointerup",function(e){
+    var d=drag;if(!d||e.pointerId!==d.pointer)return;
+    d.x=e.clientX;d.y=e.clientY;var t=d.started&&valid(d)&&target(d);
+    if(d.started)skip={row:d.row,until:Date.now()+800};
+    cleanup(d);if(t)gTokenMove(d.id,t.to,false);
+  },true);
+  function abort(e){var d=drag;if(!d||(e.pointerId!=null&&e.pointerId!==d.pointer))return;if(d.started)skip={row:d.row,until:Date.now()+800};cleanup(d)}
+  document.addEventListener("pointercancel",abort,true);
+  document.addEventListener("lostpointercapture",abort,true);
+  window.addEventListener("blur",abort);
+  document.addEventListener("visibilitychange",function(){if(document.hidden)abort({})});
+  window.addEventListener("click",function(e){
+    // Consume only the synthetic click following this gesture; genuine taps
+    // always start a new pointer sequence and keyboard clicks have detail 0.
+    if(skip&&Date.now()<=skip.until&&e.detail!==0&&skip.row.contains(e.target)){
+      e.preventDefault();e.stopImmediatePropagation();skip=null;
+    }
+  },true);
+  document.addEventListener("keydown",function(e){
+    var btn=token(e.target);
+    if(e.key==="Escape"&&drag){abort({});return}
+    if(!btn||!gTokenReady()||e.ctrlKey||e.metaKey||!["ArrowLeft","ArrowRight"].includes(e.key))return;
+    e.preventDefault();var id=+btn.dataset.tokenId;
+    gTokenMove(id,P.ch.indexOf(id)+(e.key==="ArrowLeft"?-1:1),true);
+  });
+})();
+
 function untap(k){if(P.res!==null)return;P.ch.splice(k,1);render()}
 function chk(){
   if(P.res!==null||P.ch.length!==P.target.length)return;
@@ -1096,7 +1308,7 @@ function gQueueAutoAdvance(ok,stillCurrent,advance,keyboard,nextSelector){
     if(document.hidden)return;
     var playing=gCuePending||(gItalianAudio&&!gItalianAudio.paused&&!gItalianAudio.ended)||
       (gItalianUtterance&&window.speechSynthesis&&speechSynthesis.speaking);
-    if(playing&&Date.now()<step.deadline){step.timer=setTimeout(step.run,100);return}
+    if(playing&&Date.now()<Math.max(step.deadline,Math.min(step.started+16000,gSpeechExpectedUntil))){step.timer=setTimeout(step.run,100);return}
     var active=document.activeElement;
     var moveFocus=keyboard&&(!active||active===document.body||active.classList.contains("g-verdict-next"));
     gCancelAutoAdvance();advance();
@@ -1109,7 +1321,7 @@ function gQueueAutoAdvance(ok,stillCurrent,advance,keyboard,nextSelector){
     }
   };
   step.restart=function(){
-    step.deadline=Date.now()+step.delay+2500;
+    step.started=Date.now();step.deadline=step.started+step.delay+2500;
     step.timer=setTimeout(step.run,step.delay);
   };
   if(!document.hidden)step.restart();
@@ -1124,7 +1336,7 @@ document.addEventListener("visibilitychange",function(){
 // Holding Enter must not select the next option or skip the reading delay.
 document.addEventListener("keydown",function(e){
   if(e.repeat&&(e.key==="Enter"||e.key===" ")&&
-     e.target.matches&&e.target.matches(".g-quiz-choice-option,.g-card-choice-option,.g-card-choice-next"))e.preventDefault();
+     e.target.matches&&e.target.matches(".g-quiz-choice-option,.g-card-choice-option,.g-card-choice-next,.g-match-cell"))e.preventDefault();
 },true);
 
 function gVerdictDock(ok,next,extraClass){
@@ -1157,7 +1369,7 @@ function rGame(){
     hn="Слово/фраза начинается на «"+ans.slice(0,2)+"…», символов: "+ans.length+(c.w.tr?" (читается: "+c.w.tr+")":"");
   }else if(P.t==="sent"){
     h+='<div class="card glass" style="cursor:default"><div class="lb">'+gSticker("puzzle")+' Соберите по-итальянски</div><div class="t" style="font-size:23px">'+esc(c.w.ru)+'</div></div>';
-    h+='<div class="glass-sm" aria-label="Ваше предложение" style="min-height:58px;padding:8px;margin-bottom:12px">'+P.ch.map(function(i,k){return '<button class="g-sentence-picked" style="margin:3px;padding:8px 12px" '+(r!==null?'disabled ':'')+'onclick="untap('+k+')">'+esc(P.tk[i])+'</button>'}).join('')+'</div>';
+    h+=gPickedRowMarkup(r);
     if(r===null){
       h+='<p class="mut" style="margin:0 0 7px">Слов: '+P.ch.length+' / '+P.target.length+' · Есть лишние слова</p><div aria-label="Банк слов">'+P.ord.filter(function(i){return P.ch.indexOf(i)<0}).map(function(i){return '<button class="g-sentence-option" style="margin:3px;padding:8px 12px;min-height:44px" '+(P.ch.length===P.target.length?'disabled ':'')+'onclick="tap('+i+')">'+esc(P.tk[i])+'</button>'}).join('')+'</div>';
       h+='<button class="p" style="width:100%;margin-top:12px" data-haptic="verdict" onclick="chk()" '+(P.ch.length===P.target.length?'':'disabled')+'>Проверить фразу</button>';
@@ -1305,6 +1517,8 @@ function render(){
     var c=S.q[0],w=c.w,front=c.side==="it"?w.it:w.ru,back=c.side==="it"?w.ru:w.it;
     var h='<div class="row" style="margin-bottom:12px"><button class="l" style="flex:0 0 auto" onclick="go(\''+(S.isGlobal?'home':'lesson')+'\')">← Выйти</button><span class="mut" style="text-align:right">Выучено '+S.known+' из '+S.n+'</span></div><div class="bar"><i style="width:'+(S.known/S.n*100)+'%"></i></div>';
     var cx=gClozeOf(c,S.lessonId);
+    if(c.gm){app.innerHTML=h+gMatchPanel(c.gm);return}
+    if(c.gp){app.innerHTML=h+gVarietyPicPanel(c);return}
     if(cx){app.innerHTML=h+gClozePanel(c,cx);return}
     var anim=S.animateFlip;S.animateFlip=false;
     h+='<div class="card g-study-card'+(S.flip?' g-study-turned':'')+(anim?' g-study-turn':'')+'">'+
@@ -1388,10 +1602,189 @@ function gClozeMixQueue(q,id){
   }
   return q;
 }
-function gClozePlay(){
+function gClozePlay(slow){
   var c=S&&S.q[0],r=c&&gClozeOf(c,S.lessonId);
-  if(view==="study"&&S.flip&&r)say(r[1].replace("___",r[3]),false,true);
+  if(view==="study"&&S.flip&&r)say(r[1].replace("___",r[3]),!!slow,true);
 }
+/* Original local illustrations. Exact meaning whitelist; no emoji or distant
+   vocabulary inferred from a similar spelling. A translation appears for AT. */
+const gPictureAsset = (() => {
+  const d = Object.create(null);
+  const a = (words, label, art) => words.split("|").forEach(w => { d[w] = {
+    label, svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 112" focusable="false" aria-hidden="true"><g stroke="#3b5347" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">'+art+'</g></svg>'
+  }; });
+  const ink='#3b5347', milk='#fcf5e5', blue='#afd3d3', leaf='#a4bf9e', peach='#e6ac98', sand='#ebce91';
+  const P=(d,fill='none',stroke=ink)=>'<path d="'+d+'" fill="'+fill+'" stroke="'+stroke+'"/>';
+  const C=(x,y,r,fill)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+fill+'"/>';
+  const R=(x,y,w,h,fill,r=4)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+fill+'"/>';
+  const E=(x,y,rx,ry,fill)=>'<ellipse cx="'+x+'" cy="'+y+'" rx="'+rx+'" ry="'+ry+'" fill="'+fill+'"/>';
+  const book=(x=0,y=0,cover=leaf)=>'<g transform="translate('+x+' '+y+')">'+P('M39 21H84Q90 21 90 28V87H40Q33 87 33 80V29Q33 21 39 21Z',cover)+P('M39 75H93V91H40Q30 91 30 83Q30 75 39 75Z',milk)+P('M46 35H76M46 43H67M43 83H85')+'</g>';
+  a('libro|un libro|il libro','Книга',book());
+  a('libri|i libri','Несколько книг',book(12,-5,blue)+book(-14,4,leaf));
+  a('casa|una casa|la casa','Дом',P('M28 52L64 22L100 52V95H28Z',milk)+P('M18 53L64 15L110 53Z',peach)+R(55,64,18,31,leaf)+R(34,58,14,15,blue)+R(80,58,14,15,blue));
+  a('penna|una penna|la penna','Ручка',P('M31 78L79 25Q85 17 95 26L102 32L49 89L23 94Z',blue)+P('M31 78L49 89L23 94Z',sand)+P('M23 94L30 92L26 88Z',ink)+P('M73 33L89 47M85 28L96 37L80 54'));
+  a('amico|un amico','Друг: два человека дружески здороваются',C(40,36,13,peach)+C(88,36,13,sand)+P('M18 91V74Q19 53 40 54Q55 54 62 68L66 74L81 62L90 70L67 87Q60 90 54 81L49 75V92Z',leaf)+P('M106 91V75Q105 54 88 54Q77 54 69 62L74 68L85 64V91Z',blue));
+  a('pizza|la pizza|una pizza','Пицца',C(64,57,38,sand)+C(64,57,31,peach)+C(50,43,5,milk)+C(78,48,5,milk)+C(64,69,6,milk)+C(82,73,4,leaf)+C(51,66,4,leaf));
+  a('musica|la musica','Музыка: ноты',P('M46 77V30L88 20V66L80 69V37L54 43V75Z',blue)+E(41,81,12,8,leaf)+E(80,71,12,8,leaf));
+  a('stazione|una stazione|la stazione','Железнодорожный вокзал',P('M18 43H110V29H18Z',peach)+R(22,43,84,47,milk)+P('M57 89V62H75V89M27 101H101M43 90L38 102M87 90L92 102')+R(27,52,16,14,blue)+R(85,52,16,14,blue)+C(64,36,6,milk)+P('M64 33V37L66 38'));
+  const cup=(liquid, steam=false)=>P('M29 49H83V67Q82 87 56 87Q30 86 29 67Z',milk)+P('M83 56H93Q103 57 99 68Q97 75 82 75')+E(56,49,27,7,liquid)+P('M21 91H95'+(steam?'M47 36Q39 29 47 23M62 36Q54 28 62 21':''));
+  a('caffè|il caffè|un caffè','Кофе',cup('#a96f56',true)+P('M97 22Q105 27 99 36Q89 37 88 31Q92 20 97 22Z','#a96f56'));
+  a('tè|il tè|un tè','Чай',cup('#c78b56')+P('M75 50L76 32L99 33')+R(96,29,12,13,leaf,2));
+  a('bar|un bar|il bar','Бар или кафе',P('M18 43H110V90H18Z',milk)+P('M16 45L24 25H104L112 45Z',peach)+P('M37 26L32 44M58 25L56 45M81 25L84 45')+R(27,55,43,23,blue)+R(81,50,20,40,leaf)+P('M30 91H100')+P('M48 59H56V67H48Z',milk));
+  a('acqua|l’acqua|dell’acqua','Стакан воды',P('M36 28H92L83 92H45Z',milk)+P('M40 53Q53 47 65 54Q78 58 89 53L83 91H45Z',blue)+P('M104 62Q116 77 104 82Q94 77 104 62Z',blue));
+  a('pane|il pane|del pane','Хлеб',P('M23 77Q26 45 52 34Q82 20 106 48Q114 67 95 84Q66 96 29 91Q19 90 23 77Z',sand)+P('M46 47L54 61M60 40L68 55M75 35L81 49'));
+  a('formaggio|il formaggio','Сыр',P('M23 65L74 29L105 61V86H23Z',sand)+P('M23 65L74 29L105 61Z','#f4e3a9')+C(54,48,4,'#e1ba70')+C(77,51,5,'#e1ba70')+C(43,75,5,'#e1ba70')+C(82,76,6,'#e1ba70'));
+  a('mela|la mela|una mela','Яблоко',P('M63 39Q75 29 88 40Q105 53 92 77Q80 98 63 87Q46 99 33 77Q19 56 36 42Q50 29 63 39Z',peach)+P('M63 40Q59 25 68 21M65 30Q77 15 89 22Q80 34 65 30Z',leaf));
+  a('latte|il latte','Молоко',P('M43 17H80L87 41V95H39V41Z',milk)+P('M43 17L39 41H87L77 17M39 41H87M75 43V93')+P('M57 55Q76 74 61 80Q47 75 57 55Z',blue));
+  a('vino|il vino|un vino','Бокал вина',P('M42 25H86L83 48Q80 66 64 66Q48 66 45 48Z',milk)+P('M45 47Q64 41 83 47Q78 65 64 65Q51 65 45 47Z','#b7839c')+P('M64 67V91M48 92H80'));
+  a('birra|la birra|una birra','Кружка пива',P('M39 41H79V88H39Z',sand)+P('M79 49H91Q103 50 101 65Q99 75 79 74')+P('M33 42Q29 28 43 29Q47 20 58 29Q67 17 75 28Q87 24 88 36Q90 44 79 44H40Q35 48 33 42Z',milk)+P('M50 54V79M66 54V79'));
+  a('pasta|la pasta|della pasta','Макароны',E(64,59,46,30,milk)+P('M26 61Q39 31 51 60Q59 78 73 58Q86 39 100 59M31 64Q44 79 57 61Q67 42 79 58Q88 71 96 65M36 52Q46 69 59 51Q73 35 88 52M41 69Q52 53 62 69Q78 82 89 66','#e5bd76')+C(68,64,4,peach));
+  a('treno|il treno|un treno','Поезд',P('M24 28H83Q99 29 103 44V80H24Z',leaf)+R(31,35,22,17,blue)+R(63,35,24,17,blue)+C(41,84,8,ink)+C(85,84,8,ink)+P('M17 98H111M25 92H102'));
+  a('autobus|l’autobus|un autobus','Автобус',P('M17 31Q17 25 25 25H99Q112 27 113 40V78H17Z',sand)+R(24,33,23,21,blue)+R(51,33,22,21,blue)+R(80,33,25,38,blue)+C(36,80,8,ink)+C(93,80,8,ink)+P('M17 71H113'));
+  a('aereo|l’aereo|un aereo','Самолёт',P('M24 61L101 54Q115 55 113 61L98 67L71 67L47 91L37 91L49 68L33 69L22 77L14 76L21 66L14 55L22 54Z',blue)+P('M63 58L43 28H54L79 57Z',leaf));
+  a('biglietto|il biglietto|un biglietto','Билет',P('M27 39H101V50Q90 51 90 59Q90 67 101 68V79H27V68Q38 66 38 59Q38 51 27 50Z',sand)+P('M75 43V49M75 54V62M75 67V75M45 53H63M45 63H65'));
+  a('taxi|il taxi|un taxi','Такси',P('M16 63L26 60L42 42H85L101 58L112 62V82H16Z',sand)+P('M36 60L46 48H80L92 60Z',blue)+R(55,33,20,9,milk,2)+C(37,84,8,ink)+C(94,84,8,ink));
+  a('tavolo|il tavolo|un tavolo','Стол',P('M25 46H103V59H25Z',peach)+P('M32 59V95H42V59M86 59V95H96V59M43 67H85'));
+  a('sedia|la sedia|una sedia','Стул',P('M41 21H51V60H85V71H51V95H41Z',peach)+P('M52 24H75V51H52Z',sand)+P('M78 71V95H87V71'));
+  a('porta|la porta|una porta','Дверь',P('M28 97V19H91V97Z',leaf)+P('M41 97V29H80V97Z',sand)+C(48,65,3,ink)+P('M21 97H101'));
+  a('finestra|la finestra|una finestra','Окно',R(30,26,68,64,blue,1)+P('M64 26V90M30 58H98M26 95H102')+P('M36 46Q44 32 52 44M72 71Q82 58 94 71','#e8f4e5'));
+  a('chiave|la chiave|una chiave','Ключ',P('M44 68Q29 67 28 52Q28 36 44 35Q63 34 64 51L85 60L102 60L102 69L93 69L93 77L83 77L83 68L61 62Q57 69 44 68Z',sand)+C(44,52,5,milk));
+  a('farmacia|la farmacia|una farmacia','Аптека',P('M25 42H103V91H25Z',milk)+P('M19 41H109V25H19Z',leaf)+P('M61 27H67V31H72V36H67V40H61V36H56V31H61Z',milk)+R(34,56,25,22,blue)+R(69,54,23,37,leaf));
+  a('carta|la carta','Банковская карта',R(20,33,88,52,blue,8)+R(31,47,19,12,sand,2)+P('M30 71H47M54 71H67M82 61Q91 67 82 73M89 59Q103 67 89 76'));
+  a('contanti','Наличные деньги',R(20,45,79,44,leaf,4)+R(31,27,79,44,blue,4)+E(69,49,12,9,milk)+P('M42 36H50M89 62H98')+C(41,79,12,sand));
+  return word => {
+    const key=String(typeof word==="string"?word:word&&word.it||"").normalize("NFC").toLowerCase().replace(/['‘ʼ]/g,"’").trim();
+    const ru=typeof word==="object"&&word ? String(word.ru||"").toLowerCase() : "";
+    if (ru) {
+      if (/^(?:la )?carta$/.test(key) && (!/банк|платеж|платёж|кредит|дебет/.test(ru)||/город|местност|географ|бумаг|картон/.test(ru))) return null;
+      if (/^(?:una |la )?porta$/.test(key) && !/двер/.test(ru)) return null;
+      if (/^(?:una |la )?penna$/.test(key) && !/ручк/.test(ru)) return null;
+      if (/^(?:un |il )?bar$/.test(key) && !/бар|кафе/.test(ru)) return null;
+      if (/(?:^| )pasta$/.test(key) && /тест[оа]|паст[аы] для|зубн/.test(ru)) return null;
+    }
+    return Object.prototype.hasOwnProperty.call(d,key) ? d[key] : null;
+  };
+})();
+
+/* Guided lesson turns: pictures and matching replace ordinary trials. No new
+   words, storage keys, services or reward calls. Each target stays in the queue
+   exactly once and is committed through the existing study grader. */
+function gVarietyNames(text){
+  return [text].concat(String(text||"").replace(/\([^)]*\)/g," ").split(/[,;/]/)).map(gTopicKey).filter(Boolean);
+}
+function gVarietyCompatible(a,b){
+  return ["it","ru"].every(function(k){
+    var ak=gVarietyNames(a[k]);return !gVarietyNames(b[k]).some(function(x){return ak.includes(x)});
+  });
+}
+function gVarietyDeck(q,id){
+  if(q.length<3||!Number.isSafeInteger(id))return q;
+  var l=D.lessons.find(function(x){return x.id===id});
+  if(!l||!(D.introDone||{})[id]&&!(D.completed||{})[id])return q;
+  var pool=gThematicOptionPool(id,q.map(function(c){return c.w}));
+  var allowed=new Set(pool.map(gTopicSamePair));
+  function eligible(c){return c&&allowed.has(gTopicSamePair(c.w))&&!c.w.isSent}
+  // Pictures are productive (Italian answer), so never replace an explicit
+  // Italian-to-Russian recognition turn. No inferred picture for abstract words.
+  if(mode!=="it"&&typeof gPictureAsset==="function"){
+    var choices=q.filter(function(c,i){return i>0&&eligible(c)&&c.cx==null&&gPictureAsset(c.w)});
+    var pic=shuffle(choices).find(function(c){
+      var targetArt=gPictureAsset(c.w);
+      var others=pool.filter(function(w){var otherArt=gPictureAsset(w);return gVarietyCompatible(w,c.w)&&(!otherArt||otherArt.svg!==targetArt.svg)});
+      if(!others.length)return false;
+      // Prefer other drawable nouns as plausible distractors where this topic has them.
+      var nouns=others.filter(function(w){return !!gPictureAsset(w)});
+      var opts=gTopicChoices({w:c.w,side:"ru"},[c.w].concat(nouns.length>=2?nouns:others));
+      if(opts.length<2)return false;c.choices=opts;return true;
+    });
+    if(pic){pic.gp=true;pic.side="ru"}
+  }
+  var group=[];
+  for(var i=1;i<q.length&&group.length<3;i++){
+    var c=q[i];if(c.gp||c.cx!=null||!eligible(c)||group.some(function(a){return !gVarietyCompatible(a.w,c.w)}))continue;
+    group.push(c);
+  }
+  if(group.length<2)return q;
+  var ids=group.map(function(_,i){return i}),left=shuffle(ids),right=shuffle(ids);
+  // Never line up all answers in their initial order.
+  if(left.every(function(n,i){return right[i]===n}))right=right.slice(1).concat(right[0]);
+  var g={items:group.map(function(c){return{it:c.w.it,ru:c.w.ru}}),left:left,right:right,done:[],missed:[],sel:null,pending:null,
+    first:mode==="it"||mode==="ru"?mode:null};
+  group.forEach(function(c,i){c.gm=g;c.gmI=i});
+  var at=q.indexOf(group[0]),tail=q.slice(at).filter(function(c){return c.gm!==g});
+  return q.slice(0,at).concat(group,tail);
+}
+function gVarietyPicPanel(c){
+  var art=gPictureAsset(c.w),picked=typeof c.choiceResult==="boolean",choices=gCardChoices(c);
+  if(!art)return gCardChoicePanel(c);
+  var html='<section class="glass g-var g-var-pic" aria-label="Задание по картинке"><div class="lb">ПО КАРТИНКЕ</div><h2>Что на рисунке?</h2>'+
+    '<div class="g-var-art" role="img" aria-label="'+esc(art.label)+'">'+art.svg+'</div><p class="mut">Выбери название по-итальянски.</p></section>';
+  if(picked){
+    var correct='<strong lang="it">'+esc(c.w.it)+'</strong> <span>· '+esc(c.w.ru)+'</span>';
+    return html+'<div class="g-var-feedback" role="status">'+(c.choiceResult?correct:'Твой ответ: <span lang="it">'+esc(choices[c.choicePick])+'</span><br>Правильно: '+correct)+'</div>'+
+      '<button class="g-cx-audio" type="button" onclick="say(S.q[0].w.it,false,true)">'+gSticker("speaker")+' Послушать слово</button>'+gVerdictDock(c.choiceResult,"gCardChoiceNext()","g-card-choice-next");
+  }
+  return html+'<div class="g-var-choices" role="group" aria-label="Итальянские слова">'+choices.map(function(t,i){
+    return '<button type="button" lang="it" class="g-card-choice-option" data-haptic="verdict" onclick="gCardChoiceSelect('+i+',event.detail===0)">'+esc(t)+'</button>';
+  }).join('')+'</div>';
+}
+function gMatchPanel(g){
+  var pending=g.pending;
+  var html='<section class="glass g-var g-var-match" aria-label="Сопоставление слов"><div class="lb">СЛОВА В ПАРАХ</div><h2>Найди пары</h2>'+
+    '<p class="mut">'+(g.first==="it"?'Выбери итальянское слово, затем его перевод.':g.first==="ru"?'Выбери русское слово, затем его перевод.':'Коснись слова в одном столбце, затем его перевода в другом.')+'</p><div class="g-var-grid">';
+  ["it","ru"].forEach(function(side){
+    var label=side==="it"?"Итальянский":"Русский",order=side==="it"?g.left:g.right;
+    html+='<div class="g-var-col" role="group" aria-label="'+label+'"><div class="lb">'+label+'</div>'+order.map(function(i){
+      var done=g.done.includes(i),missed=g.missed.includes(i),active=g.sel&&g.sel.side===side&&g.sel.i===i;
+      var correct=pending&&pending.target===i,wrong=pending&&!pending.ok&&side!==pending.anchor&&pending.other===i;
+      var disabled=done||!!pending||(!g.sel&&g.first&&g.first!==side);
+      return '<button type="button" lang="'+side+'" class="g-match-cell'+(done?' is-done':'')+(missed?' was-missed':'')+(correct?' is-hit':'')+(wrong?' is-miss':'')+'" data-col="'+side+'" data-k="'+i+'"'+
+        (g.sel&&g.sel.side!==side?' data-haptic="verdict"':'')+' aria-pressed="'+(!!active)+'"'+(disabled?' disabled':'')+
+        ' onclick="gMatchPick(this.dataset.col,Number(this.dataset.k),event.detail===0)">'+(done?(missed?'<span aria-hidden="true">↺ </span><span class="g-cx-sr" lang="ru">На повторение: </span>':'<span aria-hidden="true">✓ </span><span class="g-cx-sr" lang="ru">Верно: </span>'): '')+esc(g.items[i][side])+'</button>';
+    }).join('')+'</div>';
+  });
+  html+='</div></section>';
+  if(pending){
+    var w=g.items[pending.target],other=g.items[pending.other],col=pending.anchor==="it"?"ru":"it";
+    html+='<div role="status" class="g-var-feedback">'+(pending.ok?'Верная пара: ':'Твой выбор: <span lang="'+col+'">'+esc(other[col])+'</span><br>Правильная пара: ')+
+      '<b lang="it">'+esc(w.it)+'</b> · <b lang="ru">'+esc(w.ru)+'</b></div>'+gVerdictDock(pending.ok,"gMatchNext()","g-card-choice-next");
+  }
+  return html;
+}
+function gMatchPick(side,i,keyboard){
+  if(view!=="study"||!S||S.flip||!S.q.length||!["it","ru"].includes(side))return;
+  var run=S,g=run.q[0].gm;
+  if(!g||g.pending||!Number.isInteger(i)||i<0||i>=g.items.length||g.done.includes(i))return;
+  if(!g.sel||g.sel.side===side){
+    if(g.first&&side!==g.first)return;
+    g.sel=g.sel&&g.sel.side===side&&g.sel.i===i?null:{side:side,i:i};
+    render();
+    if(keyboard){
+      var next=app.querySelector(g.sel?'.g-match-cell[data-col="'+(side==="it"?"ru":"it")+'"]:not(:disabled)':'.g-match-cell[data-col="'+side+'"][data-k="'+i+'"]');
+      if(next)next.focus({preventScroll:true});
+    }
+    return;
+  }
+  var target=g.sel.i,ok=target===i;
+  var ix=run.q.findIndex(function(c){return c.gm===g&&c.gmI===target});
+  if(ix<0)return;
+  // Free choice of starting tile: grade exactly the selected source's existing turn.
+  var card=run.q[ix];if(ix)run.q.unshift(run.q.splice(ix,1)[0]);
+  card.side=g.sel.side;g.pending={target:target,other:i,anchor:g.sel.side,ok:ok};S.flip=true;
+  gAnswerHaptic(ok);
+  gVerdictTone(ok,function(){if(view==="study"&&S===run&&S.q[0]===card)say(card.w.it)});
+  if(!S.retry)gInsightsGrade(ok);
+  render();if(keyboard){var next=app.querySelector(".g-card-choice-next");if(next)next.focus({preventScroll:true})}
+  gQueueAutoAdvance(ok,function(){return view==="study"&&S===run&&S.q[0]===card&&S.flip&&!!g.pending},gMatchNext,keyboard,'.g-match-cell:not(:disabled),.g-card-choice-option');
+}
+function gMatchNext(){
+  if(view!=="study"||!S||!S.flip||!S.q.length)return;
+  var c=S.q[0],g=c.gm,p=g&&g.pending;
+  if(!p||p.target!==c.gmI||g.done.includes(p.target))return;
+  gCancelAutoAdvance();g.done.push(p.target);if(!p.ok)g.missed.push(p.target);g.pending=null;g.sel=null;
+  answer(p.ok);
+}
+
 function gClozeOptions(c,r){return c.cxOpts||(c.cxOpts=shuffle(r.slice(3,6)))}
 function gClozePanel(c,r){
   var halves=r[1].split("___"),picked=typeof c.choiceResult==="boolean",opts=gClozeOptions(c,r);
@@ -1401,7 +1794,7 @@ function gClozePanel(c,r){
     '<p class="g-cx-meaning">'+esc(r[2])+'</p></section>';
   if(picked){
     if(c.choiceResult===false)html+='<p class="mut g-cx-correction">Твой ответ: <b lang="it">'+esc(opts[c.choicePick])+'</b>. Правильно: <b lang="it">'+esc(r[3])+'</b>.</p>';
-    html+='<button type="button" class="g-cx-audio" onclick="gClozePlay()">'+gSticker("speaker")+' Послушать фразу</button>'+
+    html+='<button type="button" class="g-cx-audio" onclick="gClozePlay()">'+gSticker("speaker")+' Послушать фразу</button> <button type="button" class="g-cx-audio" onclick="gClozePlay(true)">'+gSticker("slow")+' Медленно</button>'+
       gVerdictDock(c.choiceResult,"gCardChoiceNext()","g-card-choice-next");
     return html;
   }
@@ -1422,7 +1815,7 @@ function gCardChoiceSelect(i,keyboard){
     if(view==="study"&&S===run&&S.q[0]===c)say(cx?cx[1].replace("___",cx[3]):c.w.it);
   }:null);
   if(!S.retry)gInsightsGrade(c.choiceResult);
-  if(cx){S.flip=true;render()}else flip(true);
+  if(cx||c.gp){S.flip=true;render()}else flip(true);
   var next=app.querySelector(".g-card-choice-next");if(keyboard&&next)next.focus({preventScroll:true});
   gQueueAutoAdvance(ok,function(){
     return view==="study"&&S===run&&S.q[0]===c&&S.flip&&c.choiceResult===ok;
@@ -1702,7 +2095,7 @@ var gNextRender=render;render=function(){gNextRender();if(view==="home"){var h=a
 
 /* Two-way retrieval: every word has both directions, separated by other words. */
 function gRoundQueue(words){var a=shuffle(gUnique(words)),q=[],b=shuffle(a);if(a.length>1&&gWordKey(a[a.length-1])===gWordKey(b[0]))b.push(b.shift());var directions=new Map();a.forEach(function(w,i){var side=i%2?"ru":"it";directions.set(gWordKey(w),side);q.push({w:w,side:side,firstTry:true})});b.forEach(function(w){q.push({w:w,side:directions.get(gWordKey(w))==="it"?"ru":"it",firstTry:true})});return q}
-function gTwoWayCards(words,title,lessonId){var w=gUnique(words);if(!w.length){toast("Сначала познакомься со словами");return}var local=Number.isSafeInteger(lessonId),q=local?gLessonRound(w,lessonId):gRoundQueue(w);if(local&&typeof gClozeMixQueue==="function")q=gClozeMixQueue(q,lessonId);S={title:title,isGlobal:lessonId==null,lessonId:lessonId,q:q,n:q.length,known:0,flip:false,twoWay:!local,topicLesson:local,stats:{}};view="study";gAudioStop();gStudySpeakFront();render()}
+function gTwoWayCards(words,title,lessonId){var w=gUnique(words);if(!w.length){toast("Сначала познакомься со словами");return}var local=Number.isSafeInteger(lessonId),q=local?gLessonRound(w,lessonId):gRoundQueue(w);if(local&&typeof gClozeMixQueue==="function")q=gClozeMixQueue(q,lessonId);if(local)q=gVarietyDeck(q,lessonId);S={title:title,isGlobal:lessonId==null,lessonId:lessonId,q:q,n:q.length,known:0,flip:false,twoWay:!local,topicLesson:local,stats:{}};view="study";gAudioStop();gStudySpeakFront();render()}
 gSpiralCards=function(){var l=L();if(!l||!gReady())return;gTwoWayCards(gMix(l),"Слова по теме урока",l.id)};
 startReview=function(){var w=gUnique(dueWords());gTwoWayCards(w,"Повторение знакомых слов",null)};
 function gTwoWayQuiz(w,pool,id,topicReview){
@@ -2492,7 +2885,7 @@ again=gRepeatMistakes;
 var gPracticeRender=render;render=function(){
   gPracticeRender();
   if(view==="analytics"){gInsightsPaint();return}
-  if(view==="profile")gInsightsProfile();
+  if(view==="profile"){gInsightsProfile();gSpeechPacePanel()}
   if(view==="game"&&P&&P.i>=P.q.length){app.innerHTML=gPracticeResult(P);return}
   if(view==="study"&&S&&!S.q.length){S.t="study";app.innerHTML=gPracticeResult(S);return}
   if(view==="study"&&S){
