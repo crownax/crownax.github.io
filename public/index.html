@@ -588,7 +588,7 @@ function gAudioWarmPump(){
   }
 }
 // Device-only preference: no new API, third-party voice or learning-data writes.
-var gSpeechPaces={calm:{label:"Медленный",rate:0.72},learner:{label:"Учебный",rate:0.84},natural:{label:"Исходный",rate:1}};
+var gSpeechPaces={calm:{label:"Медленный",rate:0.66},learner:{label:"Учебный",rate:0.76},natural:{label:"Исходный",rate:1}};
 var gSpeechPaceKey="italiano-speech-pace-v1",gSpeechPace="learner",gSpeechExpectedUntil=0;
 function gValidSpeechPace(p){return Object.prototype.hasOwnProperty.call(gSpeechPaces,p)}
 try{var gStoredSpeechPace=localStorage.getItem(gSpeechPaceKey);if(gValidSpeechPace(gStoredSpeechPace))gSpeechPace=gStoredSpeechPace}catch(e){}
@@ -598,14 +598,14 @@ function gSpeechSyllables(text){
 }
 function gSpeechRate(text,slow,measuredSeconds){
   var rate=gSpeechPaces[gSpeechPace].rate;
-  // Only tame an unusually rushed *phrase*. Never accelerate a careful source.
-  // Limit correction (vowel groups and recordings' leading/trailing silences are approximate).
-  if(gSpeechPace!=="natural"&&Number.isFinite(measuredSeconds)&&measuredSeconds>0.15&&/\S\s+\S/.test(String(text).trim())){
-    var syllables=gSpeechSyllables(text);
-    if(syllables>=4)rate*=Math.max(0.78,Math.min(1,5.15/(syllables/measuredSeconds)));
+  // A small correction for unusually dense recordings, including long single words.
+  // Duration includes silence and Italian vowel groups are only approximate, so cap it at 10%.
+  if(gSpeechPace!=="natural"&&Number.isFinite(measuredSeconds)&&measuredSeconds>0.15){
+    var groups=gSpeechSyllables(text);
+    if(groups>=3)rate*=Math.max(0.90,Math.min(1,5.15/(groups/measuredSeconds)));
   }
-  if(slow)rate*=0.78;
-  return Math.max(0.5,Math.round(rate*1000)/1000);
+  if(slow)rate*=0.86;
+  return Math.max(0.56,Math.round(rate*1000)/1000);
 }
 function gSpeechSetExpected(text,rate,secs){
   var duration=Number.isFinite(secs)&&secs>0?secs:(gSpeechSyllables(text)/3.7+0.3);
@@ -645,12 +645,23 @@ function gSpeechPacePanel(){
 }
 
 var gPlayingClipSource=null,gPlayingBlobUrl=null;
+var gSpeechStartedId=-1;
+// A load can be pending without an audible start. Never put speech behind a verdict cue.
+function gSpeechActive(){
+  if(gCuePending)return false;
+  return !!((gItalianAudio&&gPlayingClipSource&&!gItalianAudio.paused&&!gItalianAudio.ended)||
+    (gItalianUtterance&&window.speechSynthesis&&(speechSynthesis.speaking||speechSynthesis.pending)));
+}
+function gSpeakVerdict(ok, visibleItalian){
+  if(gAudioKey(visibleItalian||""))say(visibleItalian);
+  else if(!gSpeechActive())gVerdictTone(ok);
+}
 function gAudioStop(keepCue){
   if(gCuePending&&keepCue)return;
   if(gCuePending){clearTimeout(gCuePending.timer);gCuePending=null;}
-  ++gItalianPlayId;gSpeechExpectedUntil=0;
+  ++gItalianPlayId;gSpeechExpectedUntil=0;gSpeechStartedId=-1;
   if(gItalianAudio){
-    gItalianAudio.onloadedmetadata=null;
+    gItalianAudio.onloadedmetadata=null;gItalianAudio.onplaying=null;
     gItalianAudio.onended=null;
     gItalianAudio.onerror=null;
     gItalianAudio.pause();
@@ -668,15 +679,37 @@ function gAudioPlayer(){
   }
   return gItalianAudio;
 }
+function gPickLocalItalian(voices){
+  var best=null, bestScore=-Infinity;
+  voices.forEach(function(v){
+    if(!v||v.localService!==true||!/^it(?:[-_]|$)/i.test(v.lang))return;
+    var description=String(v.name||"")+" "+String(v.voiceURI||"");
+    // Web Speech has no quality property. Prefer a clearly labelled, installed voice.
+    var quality=/\b(?:premium|natural|siri)\b/i.test(description)?3:
+      /\b(?:enhanced|migliorata)\b/i.test(description)?2:0;
+    var score=(/^it[-_]it$/i.test(v.lang)?20:0)+quality*3+(v.default?2:0);
+    if(/\b(?:espeak|compact)\b/i.test(description))score-=2;
+    if(score>bestScore){best=v;bestScore=score;}
+  });
+  return best;
+}
+function gPreferredLocalItalian(){
+  try{
+    if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)return null;
+    return gPickLocalItalian(speechSynthesis.getVoices());
+  }catch(e){return null;}
+}
 function gLocalItalian(t,slow,id,manual,onEnd){
   try{
     if(!window.speechSynthesis||!window.SpeechSynthesisUtterance)throw Error();
-    var voices=speechSynthesis.getVoices().filter(function(v){return v.localService===true&&/^it(?:[-_]|$)/i.test(v.lang)});
-    var voice=voices.find(function(v){return /^it[-_]it$/i.test(v.lang)})||voices[0];
+    var voice=gPreferredLocalItalian();
     if(!voice)throw Error();
-    var u=new SpeechSynthesisUtterance(t);
-    u.voice=voice;u.lang=voice.lang;u.rate=gSpeechRate(t,slow);gSpeechSetExpected(t,u.rate);
+    var spoken=String(t).normalize("NFC").replace(/[’‘]/g,"'").trim();
+    var u=new SpeechSynthesisUtterance(spoken);
+    u.voice=voice;u.lang=voice.lang.replace(/_/g,"-");u.pitch=1;
+    u.rate=gSpeechRate(spoken,slow);gSpeechSetExpected(spoken,u.rate);
     gItalianUtterance=u;
+    u.onstart=function(){if(id===gItalianPlayId){gSpeechStartedId=id;gSpeechSetExpected(t,u.rate)}};
     u.onerror=function(){if(id===gItalianPlayId){gItalianUtterance=null;if(manual)toast("Не удалось воспроизвести итальянский голос устройства.")}};
     u.onend=function(){if(id===gItalianPlayId){gItalianUtterance=null;if(onEnd)onEnd()}};
     speechSynthesis.speak(u);
@@ -690,12 +723,20 @@ function gItalianPlay(t,slow,manual,sequence){
   var clip=gAudioUrl(t);
   var next=sequence&&sequence.length?function(){gItalianPlay(sequence[0],slow,manual,sequence.slice(1))}:null;
   if(!clip){gLocalItalian(String(t),slow,id,manual,next);return;}
+  var warm=gAudioWarmCache.has(clip)||(gPlayingClipSource===clip&&gItalianAudio&&gItalianAudio.readyState>=2);
+  if(!manual&&!warm&&gPreferredLocalItalian()){
+    gLocalItalian(String(t),slow,id,manual,next);
+    gAudioWarm([String(t)]);
+    return;
+  }
   var a=gAudioPlayer(),failed=false;
   a.onerror=function(){
     if(id!==gItalianPlayId||failed)return;
     failed=true;
-    if(manual)toast("Не удалось загрузить озвучку. Нажми кнопку звука ещё раз.");
+    a.onended=null;a.onplaying=null;a.pause();
+    gLocalItalian(String(t),slow,id,manual,next);
   };
+  a.onplaying=function(){if(id===gItalianPlayId){gSpeechStartedId=id;gApplyClipPace(a,t,slow,id)}};
   a.onended=function(){if(id===gItalianPlayId&&next)next()};
   var prepared=gAudioWarmCache.get(clip);
   if(gPlayingClipSource!==clip||(prepared&&!gPlayingBlobUrl)||a.error){
@@ -711,7 +752,7 @@ function gItalianPlay(t,slow,manual,sequence){
   var playing=a.play();
   if(playing&&playing.catch)playing.catch(function(err){
     if(id!==gItalianPlayId||(err&&err.name==="AbortError"))return;
-    if(err&&err.name==="NotAllowedError"&&!manual)return; // A tap on the speaker works even where autoplay is restricted.
+    if(err&&err.name==="NotAllowedError"&&!manual){a.onerror();return} // The device voice may still be available.
     a.onerror();
   });
 }
@@ -817,6 +858,12 @@ function setMode(m){gCancelAutoAdvance();mode=m;render()}
 function gStudySpeakFront(){
   var card=S&&S.q[0];
   if(card&&!card.gm&&!card.gp&&!gClozeOf(card,S.lessonId)&&card.side==="it")say(card.w.it);
+  if(S&&S.q){
+    // Prefetch likely reveals and next prompts; do not await any downloads to speak.
+    gAudioWarm(S.q.slice(0,6).map(function(c){
+      var r=gClozeOf(c,S.lessonId);return r?r[1].replace("___",r[3]):c.w.it;
+    }));
+  }
 }
 function start(customList,title){
   var w=customList||L().words;
@@ -1306,9 +1353,12 @@ function gQueueAutoAdvance(ok,stillCurrent,advance,keyboard,nextSelector){
     if(gPendingAdvance!==step)return;
     if(!stillCurrent()){gCancelAutoAdvance();return}
     if(document.hidden)return;
-    var playing=gCuePending||(gItalianAudio&&!gItalianAudio.paused&&!gItalianAudio.ended)||
-      (gItalianUtterance&&window.speechSynthesis&&speechSynthesis.speaking);
-    if(playing&&Date.now()<Math.max(step.deadline,Math.min(step.started+16000,gSpeechExpectedUntil))){step.timer=setTimeout(step.run,100);return}
+    var now=Date.now();
+    // An actual pronunciation is allowed to finish; a network/voice stall is not.
+    var until=gSpeechStartedId===gItalianPlayId
+      ? Math.min(step.started+12000,Math.max(step.started+1000,gSpeechExpectedUntil))
+      : step.started+1050;
+    if(gSpeechActive()&&now<until){step.timer=setTimeout(step.run,55);return}
     var active=document.activeElement;
     var moveFocus=keyboard&&(!active||active===document.body||active.classList.contains("g-verdict-next"));
     gCancelAutoAdvance();advance();
@@ -1321,7 +1371,7 @@ function gQueueAutoAdvance(ok,stillCurrent,advance,keyboard,nextSelector){
     }
   };
   step.restart=function(){
-    step.started=Date.now();step.deadline=step.started+step.delay+2500;
+    if(!step.started)step.started=Date.now();
     step.timer=setTimeout(step.run,step.delay);
   };
   if(!document.hidden)step.restart();
@@ -1772,7 +1822,7 @@ function gMatchPick(side,i,keyboard){
   var card=run.q[ix];if(ix)run.q.unshift(run.q.splice(ix,1)[0]);
   card.side=g.sel.side;g.pending={target:target,other:i,anchor:g.sel.side,ok:ok};S.flip=true;
   gAnswerHaptic(ok);
-  gVerdictTone(ok,function(){if(view==="study"&&S===run&&S.q[0]===card)say(card.w.it)});
+  gSpeakVerdict(ok,card.w.it);
   if(!S.retry)gInsightsGrade(ok);
   render();if(keyboard){var next=app.querySelector(".g-card-choice-next");if(next)next.focus({preventScroll:true})}
   gQueueAutoAdvance(ok,function(){return view==="study"&&S===run&&S.q[0]===card&&S.flip&&!!g.pending},gMatchNext,keyboard,'.g-match-cell:not(:disabled),.g-card-choice-option');
@@ -1811,9 +1861,8 @@ function gCardChoiceSelect(i,keyboard){
   c.choiceResult=gCardChoiceKey(choices[i])===gCardChoiceKey(cx?cx[3]:c.side==="it"?c.w.ru:c.w.it);
   var ok=c.choiceResult;
   gAnswerHaptic(ok);
-  gVerdictTone(ok,c.side==="ru"?function(){
-    if(view==="study"&&S===run&&S.q[0]===c)say(cx?cx[1].replace("___",cx[3]):c.w.it);
-  }:null);
+  // The answer tap exposes the Italian text. Start its audio in this same tap.
+  gSpeakVerdict(ok,c.side==="ru"?(cx?cx[1].replace("___",cx[3]):c.w.it):null);
   if(!S.retry)gInsightsGrade(c.choiceResult);
   if(cx||c.gp){S.flip=true;render()}else flip(true);
   var next=app.querySelector(".g-card-choice-next");if(keyboard&&next)next.focus({preventScroll:true});
@@ -2837,8 +2886,7 @@ answer=function(ok){
     }
     gAfterCue(null);
   }else{
-    var nextCard=S.q[0];
-    gAfterCue(function(){if(view==="study"&&S.q[0]===nextCard)gStudySpeakFront()});
+    gStudySpeakFront(); // Queued chimes never delay the new Italian prompt.
   }
   save();render();
   if(!S.q.length)window.scrollTo(0,0);
@@ -2847,7 +2895,7 @@ fin=function(ok){
   if(!P||P.res!==null||P.i>=P.q.length)return;
   var c=P.q[P.i];P.res=ok;
   gAnswerHaptic(ok);
-  gVerdictTone(ok);
+  gSpeakVerdict(ok,(P.t==="sent"||P.t==="quiz"&&c.side==="ru"||P.t==="dict"&&!ok)?c.w.it:null);
   if(!P.retry)gInsightsGrade(ok);
   gPracticeMark(P,c,ok);
   if(!P.retry){
@@ -2876,9 +2924,9 @@ nxt=function(){
     save();render();window.scrollTo(0,0);return;
   }
   var nextQuestion=P.q[P.i];
-  if(P.t==="dict"||nextQuestion.side==="it"){
-    gAfterCue(function(){if(view==="game"&&P.q[P.i]===nextQuestion)say(nextQuestion.w.it)});
-  }else gAfterCue(null);
+  if(P.t==="dict"||nextQuestion.side==="it")say(nextQuestion.w.it);
+  else gAudioStop();
+  gAudioWarm(P.q.slice(P.i,P.i+5).map(function(q){return q.w.it}));
   render();
 };
 again=gRepeatMistakes;
