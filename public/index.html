@@ -149,6 +149,17 @@ input:focus,textarea:focus{outline:2px solid var(--ac);border-color:transparent}
 .w .tr{font-size:13px;color:var(--ac);font-weight:500}
 .w .x{flex:0 0 auto;padding:7px 11px;font-size:15px;border-radius:12px}
 
+/* Short contextual prompts use the existing Giardino tokens, large tap targets, and text feedback. */
+.g-cx{padding:18px 16px;margin:12px 0}
+.g-cx .lb{color:var(--ac);font-size:11px;letter-spacing:.07em;font-weight:750}
+.g-cx .mut{margin:8px 0}
+.g-cx-prompt{font-size:clamp(23px,6.6vw,34px);line-height:1.35;font-weight:750;margin:18px 0 11px;overflow-wrap:anywhere}
+.g-cx-blank{display:inline-block;min-width:2.4em;padding:0 .2em;text-align:center;border-bottom:2px solid currentColor;color:var(--ac)}
+.g-cx-meaning{font-size:16px;margin:8px 0 0;color:var(--mut)}
+.g-cx-options{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.g-cx-options button{flex:1 1 26%;min-width:78px;min-height:44px;overflow-wrap:anywhere}
+.g-cx-audio{min-height:44px}
+.g-cx-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Flashcard */
 .card{
   min-height:245px;display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -715,7 +726,7 @@ function setMode(m){gCancelAutoAdvance();mode=m;render()}
 /* Карточки */
 function gStudySpeakFront(){
   var card=S&&S.q[0];
-  if(card&&card.side==="it")say(card.w.it);
+  if(card&&!gClozeOf(card,S.lessonId)&&card.side==="it")say(card.w.it);
 }
 function start(customList,title){
   var w=customList||L().words;
@@ -743,7 +754,7 @@ function startReview(){
 }
 
 function flip(skipPronunciation){
-  if(view!=="study"||!S||S.flip||!S.q.length)return;
+  if(view!=="study"||!S||S.flip||!S.q.length||gClozeOf(S.q[0],S.lessonId))return;
   var fromCard=document.activeElement&&document.activeElement.classList.contains("g-study-tap");
   // Start playback inside the original iOS tap, before any DOM updates.
   var card=S.q[0];
@@ -846,7 +857,7 @@ function play(t){
     alert(t==="pics"?"В этом уроке нет слов с эмодзи.":t==="sent"?"В этом уроке пока нет предложений.":"В уроке нет слов.");
     return;
   }
-  var pl=l.words.length>=4?l.words:allw();
+  var pl=gThematicOptionPool(l.id,l.words);
   P={
     t:t,
     lessonId:l.id,
@@ -864,6 +875,7 @@ function play(t){
 
 function setQ(){
   P.res=null;P.hint=false;P.ch=[];P.ex="";P.pick=null;
+  if(P.contextAutoType){P.hard=false;P.contextAutoType=false}
   if(P.i>=P.q.length)return;
   var c=P.q[P.i];
   if(P.t==="sent"){
@@ -871,6 +883,11 @@ function setQ(){
     P.tk=gSentenceBank(P.target,c.w);
     P.ord=shuffle(P.tk.map(function(_,i){return i}));
   }else if(P.t!=="dict"&&!P.hard){
+    if(P.t==="quiz"&&Number.isSafeInteger(P.lessonId)){
+      P.opts=gTopicChoices(c,gThematicOptionPool(P.lessonId,P.pool));
+      if(!P.opts.length){P.hard=true;P.contextAutoType=true}
+      return;
+    }
     var o=[A(c)];
     shuffle(P.pool).forEach(function(x){
       var a=c.side==="it"?x.ru:x.it;
@@ -949,15 +966,17 @@ function gSentenceBank(tokens,phrase){
     if(!t||seen.has(t)||extras.length>=wanted)return;
     seen.add(t);extras.push(t);
   }
+  var l=typeof P!=="undefined"&&P&&Number.isSafeInteger(P.lessonId)&&D.lessons.find(function(x){return x.id===P.lessonId});
+  var eligible=l?new Set(gThematicOptionPool(l.id,l.words).flatMap(function(w){return gSentenceTokens(w.it).map(gSentenceKey)})):null;
   var custom=phrase&&phrase.distractors;
   if(Array.isArray(custom))custom.forEach(function(x){
-    var ts=gSentenceTokens(x);if(ts.length===1)add(ts[0]);
+    var ts=gSentenceTokens(x);if(ts.length===1&&(!eligible||eligible.has(gSentenceKey(ts[0]))))add(ts[0]);
   });
   shuffle(gSentenceContrast.filter(function(set){
     return set.some(function(t){return seen.has(t)});
-  })).forEach(function(set){var candidates=shuffle(set).filter(function(t){return !seen.has(t)});if(candidates.length)add(candidates[0])});
+  })).forEach(function(set){var candidates=shuffle(set).filter(function(t){return !seen.has(t)&&(!eligible||eligible.has(t))});if(candidates.length)add(candidates[0])});
   // Known, common words rather than arbitrary fragments from long imported phrases.
-  shuffle(["dove","quattro","nei","avete","domani","dalla","sono","qui","erano","quelle","chiude"]).forEach(add);
+  if(!eligible)shuffle(["dove","quattro","nei","avete","domani","dalla","sono","qui","erano","quelle","chiude"]).forEach(add);
   return correct.concat(extras);
 }
 function tap(i){
@@ -1229,9 +1248,9 @@ function render(){
     h+='<section id="g-lesson-training" class="glass g-lesson-training" aria-labelledby="g-lesson-training-title"'+(ready?'':' aria-describedby="g-lesson-lock-note"')+'><h2 id="g-lesson-training-title">Тренировка</h2>';
     var dis=ready&&hasWords?'':' disabled',locked=ready?'':' disabled';
     h+='<button class="p g-lesson-cards" onclick="gSpiralCards()"'+dis+'>'+gSticker("cards")+' Карточки · новые и знакомые слова</button>';
-    h+='<div class="grid2"><button onclick="gSpiralTest()"'+dis+'>'+gSticker("test")+' Тест · слова из разных уроков</button>';
+    h+='<div class="grid2"><button onclick="gSpiralTest()"'+dis+'>'+gSticker("test")+' Тест · по теме урока</button>';
     h+='<button onclick="play(\'dict\')"'+dis+'>'+gSticker("headphones")+' Диктант</button>';
-    h+='<button onclick="gSpiralTest()"'+locked+'>'+gSticker("repeat")+' Смешанное повторение</button>';
+    h+='<button onclick="gTopicReview()"'+(ready&&gReviewedForTopic(l).length?'':' disabled')+'>'+gSticker("repeat")+' Повторить выученное по теме</button>';
     if(gPhrasePool(l).length)h+='<button onclick="gSpiralPhrases()"'+locked+'>'+gSticker("puzzle")+((l.sents||[]).some(function(p){return p&&p.it&&p.ru})?' Фразы · закрепление':' Повторить фразы прошлых уроков')+'</button>';
     h+='</div>';
     if(!ready)h+='<div class="g-lesson-lock"><p id="g-lesson-lock-note" class="mut">'+(hasWords?'Сначала познакомься со словами. После этого упражнения откроются.':'Добавь слова ниже, чтобы открыть упражнения.')+'</p>'+(hasWords?gLessonPace(l):'')+'</div>';
@@ -1242,7 +1261,7 @@ function render(){
       h+='<details class="glass-sm" open style="margin-bottom:14px"><summary>'+gSticker("bulb")+' Правило и шпаргалка к уроку</summary><div class="rule-box" style="padding:8px 0 0;margin:0">'+esc(l.rule)+'</div></details>';
     }
     h+='<section class="glass g-lesson-study" aria-labelledby="g-lesson-study-title"><h2 id="g-lesson-study-title">Изучение слов</h2>';
-    h+='<p class="mut">Прочитай перевод и послушай произношение. В тренировке встретятся слова из этого и предыдущих уроков.</p><small>Знакомых слов из предыдущих уроков: '+gPrior(l).length+'</small>';
+    h+='<p class="mut">Прочитай перевод и послушай произношение. В тренировке будут слова урока. Ранее выученные слова добавляются только по теме.</p><small>Подходящих выученных слов из предыдущих уроков: '+gPrior(l).length+'</small>';
     if(ready&&hasWords)h+='<div class="g-lesson-pace">'+gLessonPace(l)+'</div>';
     h+='</section>';
 
@@ -1285,6 +1304,8 @@ function render(){
     }
     var c=S.q[0],w=c.w,front=c.side==="it"?w.it:w.ru,back=c.side==="it"?w.ru:w.it;
     var h='<div class="row" style="margin-bottom:12px"><button class="l" style="flex:0 0 auto" onclick="go(\''+(S.isGlobal?'home':'lesson')+'\')">← Выйти</button><span class="mut" style="text-align:right">Выучено '+S.known+' из '+S.n+'</span></div><div class="bar"><i style="width:'+(S.known/S.n*100)+'%"></i></div>';
+    var cx=gClozeOf(c,S.lessonId);
+    if(cx){app.innerHTML=h+gClozePanel(c,cx);return}
     var anim=S.animateFlip;S.animateFlip=false;
     h+='<div class="card g-study-card'+(S.flip?' g-study-turned':'')+(anim?' g-study-turn':'')+'">'+
       (S.flip?'':'<button type="button" class="g-study-tap" aria-label="Перевернуть карточку" onclick="flip()"></button>')+
@@ -1330,34 +1351,78 @@ window.addEventListener("pointercancel",gReleaseLearningPress,true);
 function gCardChoiceKey(v){return String(v||"").trim().toLowerCase().normalize("NFC").replace(/ё/g,"е")}
 function gCardChoices(c){
   if(c.choices)return c.choices;
-  var key=c.side==="it"?"ru":"it",front=c.side==="it"?"it":"ru",right=String(c.w[key]||"").trim(),rkey=gCardChoiceKey(right);
-  if(!rkey)return c.choices=[];
-  var lesson=L(),pool=(lesson?lesson.words:[]).concat(S.q.map(function(q){return q.w}),allw());
-  var seen=new Set([rkey]),aliases=new Set(rkey.split(/\s*(?:\/|;|,)\s*/)),parts=function(v){return v.split(/\s*(?:\/|;|,)\s*/)};
-  pool=pool.filter(function(w){
-    var t=gCardChoiceKey(w[key]);
-    if(!t||seen.has(t)||parts(t).some(function(a){return aliases.has(a)})||gCardChoiceKey(w[front])===gCardChoiceKey(c.w[front]))return false;
-    seen.add(t);return true;
-  });
-  var n=Number(c.w.ru),numeric=/^\d+$/.test(gCardChoiceKey(c.w.ru));
-  if(numeric)pool=pool.filter(function(w){return /^\d+$/.test(gCardChoiceKey(w.ru))}).sort(function(a,b){return Math.abs(Number(a.ru)-n)-Math.abs(Number(b.ru)-n)});
-  var wrong=pool.slice(0,numeric?6:9);
-  if(wrong.length<3)return c.choices=[];
-  return c.choices=shuffle([right].concat(shuffle(wrong).slice(0,3).map(function(w){return String(w[key]).trim()})));
+  var pool=gThematicOptionPool(S.lessonId,(S.q||[]).map(function(q){return q.w}));
+  return c.choices=gTopicChoices(c,pool);
 }
+/* Guided sentence retrieval. A lesson-local variant of an existing card, not bonus XP or extra vocabulary. */
+var gClozeBank={"9101":[["io","___ sono Anna.","Я Анна.","Io","Tu","Lei"],["tu","___ sei Marco?","Ты Марко?","Tu","Io","Loro"],["lui","Anna è qui. Anche ___ è qui.","Анна здесь. Он тоже здесь.","lui","lei","noi"],["lei","Marco è qui. Anche ___ è qui.","Марко здесь. Она тоже здесь.","lei","lui","voi"],["noi","Anna e io siamo qui. ___ siamo qui.","Анна и я здесь. Мы здесь.","Noi","Voi","Loro"],["voi","Anna e Marco, ___ siete qui?","Анна и Марко, вы здесь?","voi","noi","io"],["loro","Anna e Marco? ___ sono qui.","Анна и Марко? Они здесь.","Loro","Lei","Tu"]],"9102":[["grazie","Sì, ___!","Да, спасибо!","grazie","prego","scusa"],["prego","Grazie, Anna! — ___!","Спасибо, Анна! — Не за что!","Prego","Scusa","No"],["sì","___, grazie.","Да, спасибо.","Sì","No","Prego"],["no","___, grazie.","Нет, спасибо.","No","Sì","Prego"],["scusa","Oh, ___, Anna!","Ой, извини, Анна!","scusa","grazie","prego"]],"9103":[["buonasera","___, signora Rossi.","Добрый вечер, синьора Росси.","Buonasera","Buongiorno","Arrivederci"],["buongiorno","___, signor Rossi.","Доброе утро, синьор Росси.","Buongiorno","Buonasera","Arrivederci"],["buonanotte","___, Anna. A domani!","Спокойной ночи, Анна. До завтра!","Buonanotte","Buongiorno","Buonasera"],["a presto","Ciao, Anna! ___!","Пока, Анна! До скорой встречи!","A presto","Buongiorno","Buonasera"]],"9104":[["tre","Uno, due, ___.","Один, два, три.","tre","quattro","cinque"],["quattro","Due più due fa ___.","Два плюс два равно четырём.","quattro","tre","cinque"],["sette","Cinque più due fa ___.","Пять плюс два равно семи.","sette","otto","sei"],["dieci","Otto più due fa ___.","Восемь плюс два равно десяти.","dieci","nove","sette"]],"9105":[["dodici","Undici, ___, tredici.","Одиннадцать, двенадцать, тринадцать.","dodici","quindici","diciassette"],["quindici","Tredici, quattordici, ___.","Тринадцать, четырнадцать, пятнадцать.","quindici","diciassette","sedici"],["sedici","Quattordici, quindici, ___.","Четырнадцать, пятнадцать, шестнадцать.","sedici","diciotto","venti"],["diciannove","Diciotto, ___, venti.","Восемнадцать, девятнадцать, двадцать.","diciannove","sedici","diciassette"]],"9106":[["io sono","Io ___ Anna.","Я Анна.","sono","sei","è"],["tu sei","Tu ___ Marco?","Ты Марко?","sei","sono","siamo"],["lui è","Lui ___ Marco.","Он Марко.","è","sei","siamo"],["lei è","Lei ___ Anna.","Она Анна.","è","siete","sono"],["noi siamo","Noi ___ qui.","Мы здесь.","siamo","sei","è"],["voi siete","Voi ___ qui?","Вы здесь? (обращение к нескольким людям)","siete","siamo","sono"],["loro sono","Loro ___ qui.","Они здесь.","sono","siete","è"]],"9201":[["un libro","Leggo ___.","Я читаю книгу.","un libro","una penna","una casa"],["una casa","La mia famiglia ha ___.","У моей семьи есть дом.","una casa","una penna","un libro"],["una penna","Scrivo con ___.","Я пишу ручкой.","una penna","un libro","una casa"],["nuovo","Il libro è ___.","Книга новая.","nuovo","nuova","una casa"],["nuova","La penna è ___.","Ручка новая.","nuova","nuovo","un libro"]],"9202":[["parlo","Io ___ italiano.","Я говорю по-итальянски.","parlo","parli","parliamo"],["parli","Tu ___ russo?","Ты говоришь по-русски?","parli","parlo","parla"],["parla","Lei ___ italiano.","Она говорит по-итальянски.","parla","parli","parliamo"],["parliamo","Noi ___ italiano.","Мы говорим по-итальянски.","parliamo","parla","parlo"],["italiano","Parlo russo e ___.","Я говорю по-русски и по-итальянски.","italiano","parlo","non"]],"9203":[["studio","Io ___ a casa.","Я учусь дома.","studio","studi","studiamo"],["studi","Tu ___ oggi?","Ты сегодня учишься?","studi","studio","lavora"],["lavora","Lei ___ a casa.","Она работает дома.","lavora","studio","studiamo"],["studiamo","Noi ___ a casa.","Мы учимся дома.","studiamo","studi","lavora"]],"9204":[["ho","Io ___ una penna.","У меня есть ручка.","ho","hai","ha"],["hai","Tu ___ un libro?","У тебя есть книга?","hai","ho","hanno"],["ha","Lei ___ un libro.","У неё есть книга.","ha","hai","hanno"],["abbiamo","Noi ___ una casa.","У нас есть дом.","abbiamo","avete","hanno"],["avete","Voi ___ una penna?","У вас есть ручка? (обращение к нескольким людям)","avete","abbiamo","ha"],["hanno","Loro ___ un libro.","У них есть книга.","hanno","ha","avete"],["ho","Mi chiamo Anna e ___ venti anni.","Меня зовут Анна, мне двадцать лет.","ho","ha","abbiamo","venti"],["hai","Tu ___ diciotto anni?","Тебе восемнадцать лет?","hai","hanno","ho","diciotto"],["ha","Marco ___ quindici anni.","Марко пятнадцать лет.","ha","ho","hai","quindici"],["abbiamo","Marco e io ___ venti anni.","Нам с Марко по двадцать лет.","abbiamo","hanno","avete","venti"],["avete","Anna e Marco, ___ diciotto anni?","Анна и Марко, вам по восемнадцать лет?","avete","ha","ho","diciotto"],["hanno","Anna e Marco ___ venti anni.","Анне и Марко по двадцать лет.","hanno","avete","ha","venti"]],"9205":[["faccio","Io ___ colazione.","Я завтракаю.","faccio","fai","fa"],["fai","Tu ___ una domanda?","Ты задаёшь вопрос?","fai","fa","facciamo"],["fa","Lei ___ colazione.","Она завтракает.","fa","faccio","facciamo"],["facciamo","Noi ___ una domanda.","Мы задаём вопрос.","facciamo","fai","faccio"]],"9206":[["leggo","Prima di dormire io ___ un libro.","Перед сном я читаю книгу.","leggo","leggi","dormo"],["leggi","Tu ___ il libro ad alta voce.","Ты читаешь книгу вслух.","leggi","leggo","dormi"],["dormo","Di notte io ___, non leggo.","Ночью я сплю, а не читаю.","dormo","dormi","leggo"],["capisci","Quando parlo piano, tu ___ meglio.","Когда я говорю медленно, ты лучше понимаешь.","capisci","capisco","leggi"]],"9207":[["so","Io ___ leggere, ma non so ancora parlare italiano.","Я умею читать, но ещё не умею говорить по-итальянски.","so","sai","sa"],["sai","Tu ___ leggere questa parola?","Ты умеешь читать это слово?","sai","so","sappiamo"],["sa","Mia sorella ___ parlare italiano.","Моя сестра умеет говорить по-итальянски.","sa","so","sai"],["sappiamo","Noi ___ leggere questo libro in italiano.","Мы умеем читать эту книгу по-итальянски.","sappiamo","sa","sai"]],"9208":[["mi piace","A casa ___ ascoltare la musica.","Дома мне нравится слушать музыку.","mi piace","ti piace","mi piacciono"],["ti piace","Anna, ___ leggere la sera?","Анна, тебе нравится читать по вечерам?","ti piace","mi piace","mi piacciono"],["mi piacciono","In italiano ___ i libri facili.","Мне нравятся простые книги на итальянском.","mi piacciono","mi piace","ti piace"],["la musica","Ti piace leggere. A me invece piace ___.","Тебе нравится читать. А мне нравится музыка.","la musica","la pizza","i libri"]],"9209":[["al bar","Per un caffè andiamo ___.","За кофе мы идём в бар.","al bar","alla stazione","nel libro"],["alla stazione","Per prendere il treno vado ___.","Чтобы сесть на поезд, я иду на вокзал.","alla stazione","al bar","nel libro"],["nel libro","Questa parola è ___, a pagina tre.","Это слово в книге, на третьей странице.","nel libro","al bar","alla stazione"],["della casa","Questa è la porta ___.","Это дверь дома.","della casa","nel libro","alla stazione"]],"9210":[["devo","Oggi io ___ lavorare, non posso venire al bar.","Сегодня мне нужно работать, я не могу прийти в бар.","devo","devi","dobbiamo"],["devi","Tu ___ studiare o puoi uscire?","Тебе надо учиться или ты можешь выйти?","devi","deve","devo"],["deve","Luca ___ lavorare anche domani.","Луке нужно работать и завтра.","deve","devi","dobbiamo"],["dobbiamo","Noi ___ studiare prima di uscire.","Нам нужно позаниматься, прежде чем выйти.","dobbiamo","devo","deve"]],"9211":[["parla","Per favore, ___ più piano: non capisco.","Пожалуйста, говори медленнее: я не понимаю.","parla","ascolta","aspetta"],["leggi","Anna, ___ la prima parola del libro.","Анна, прочитай первое слово в книге.","leggi","ascolta","aspetta"],["ascolta","Ora chiudi il libro e ___ la mia voce.","Теперь закрой книгу и послушай мой голос.","ascolta","leggi","parla"],["aspetta","Luca, ___ qui: torno tra un minuto.","Лука, подожди здесь: я вернусь через минуту.","aspetta","leggi","parla"]],"9212":[["mi sveglio","Quando suona la sveglia, io ___ ma resto a letto.","Когда звонит будильник, я просыпаюсь, но остаюсь в постели.","mi sveglio","mi alzo","mi lavo"],["mi alzo","Prima apro gli occhi, poi ___ dal letto.","Сначала я открываю глаза, потом встаю с постели.","mi alzo","ti alzi","mi lavo"],["ti alzi","Tu ___ prima o dopo tuo fratello?","Ты встаёшь раньше или позже брата?","ti alzi","mi alzo","ci prepariamo"],["ci prepariamo","Dopo colazione noi ___ per uscire.","После завтрака мы готовимся к выходу.","ci prepariamo","mi lavo","ti alzi"]],"9213":[["c’è","Qui vicino ___ una stazione?","Здесь поблизости есть вокзал?","c’è","ci sono","qui"],["ci sono","In questa strada ___ due bar.","На этой улице есть два бара.","ci sono","c’è","vicino"],["un bar","Cerco ___ per bere un caffè.","Я ищу бар, чтобы выпить кофе.","un bar","una stazione","qui"],["una stazione","Per prendere il treno cerchiamo ___.","Чтобы сесть на поезд, мы ищем вокзал.","una stazione","un bar","vicino"]],"9301":[["mia madre","Oggi cucino con ___, come ogni domenica.","Сегодня я готовлю с мамой, как каждое воскресенье.","mia madre","mia sorella","mio padre"],["mio padre","Domenica vado a trovare ___: è il suo compleanno.","В воскресенье я навещаю своего папу: у него день рождения.","mio padre","mio fratello","mia madre"],["mia sorella","Anna è ___: abbiamo gli stessi genitori.","Анна моя сестра: у нас одни родители.","mia sorella","mia madre","mio fratello"],["i miei amici","Dopo il lavoro vado al bar con ___.","После работы я иду в бар с моими друзьями.","i miei amici","mia sorella","mio padre"]],"9302":[["dico","Io ___ a Luca che oggi lavoro a casa.","Я говорю Луке, что сегодня работаю дома.","dico","dice","dici"],["dici","Tu ___ sempre «grazie» al bar.","Ты всегда говоришь «спасибо» в баре.","dici","dico","diciamo"],["dice","Anna ___ che il treno parte alle otto.","Анна говорит, что поезд отправляется в восемь.","dice","dici","diciamo"],["diciamo","Prima di uscire, noi ___ «a domani».","Перед уходом мы говорим «до завтра».","diciamo","dico","dice"]],"9303":[["trenta","Dieci più venti fa ___.","Десять плюс двадцать равно тридцати.","trenta","quaranta","sessanta"],["quaranta","Due biglietti da venti euro costano ___ euro.","Два билета по двадцать евро стоят сорок евро.","quaranta","trenta","cinquanta"],["cento","Cinquanta più cinquanta fa ___.","Пятьдесят плюс пятьдесят равно ста.","cento","cinquanta","sessanta"],["ventuno","Venti più uno fa ___.","Двадцать плюс один равно двадцати одному.","ventuno","ventotto","trenta"]],"9304":[["è l’una","Guardo l’orologio: ___, non sono le due.","Я смотрю на часы: час, а не два.","è l’una","sono le due","alle otto"],["sono le due","È appena finita la lezione: ___ del pomeriggio.","Урок только закончился: сейчас два часа дня.","sono le due","è l’una","alle otto"],["mezzogiorno","Pranziamo a ___, alle dodici in punto.","Мы обедаем в полдень, ровно в двенадцать.","mezzogiorno","mezzanotte","alle otto"],["mezzanotte","Un nuovo giorno comincia a ___.","Новый день начинается в полночь.","mezzanotte","mezzogiorno","alle otto"]],"9305":[["parlerò","Domani ___ in italiano con mia sorella.","Завтра я буду говорить по-итальянски с сестрой.","parlerò","studierò","andrò"],["studierò","Dopo colazione ___ italiano per un’ora.","После завтрака я буду заниматься итальянским час.","studierò","parlerò","andrò"],["andrò","Domani ___ al bar con i miei amici.","Завтра я пойду в бар с друзьями.","andrò","sarò","faremo"],["faremo","Domani noi ___ colazione insieme.","Завтра мы позавтракаем вместе.","faremo","andrò","sarò"]],"9306":[["sto parlando","Aspetta un minuto: io ___ al telefono.","Подожди минуту: я сейчас разговариваю по телефону.","sto parlando","stai leggendo","stiamo lavorando"],["stai leggendo","Tu ___ un libro. Ti piace?","Ты сейчас читаешь книгу. Она тебе нравится?","stai leggendo","sta studiando","sto parlando"],["sta studiando","Mia sorella ___ italiano in camera sua.","Моя сестра сейчас занимается итальянским в своей комнате.","sta studiando","stiamo lavorando","stai leggendo"],["stiamo lavorando","Noi ___ a casa, non in ufficio.","Мы сейчас работаем дома, а не в офисе.","stiamo lavorando","sto parlando","sta studiando"]],"9307":[["vengo","Dopo il lavoro io ___ da te.","После работы я приду к тебе.","vengo","vieni","viene"],["vieni","Tu ___ con me alla stazione?","Ты пойдёшь со мной на вокзал?","vieni","vengo","veniamo"],["viene","Anna ___ da noi per cena.","Анна придёт к нам на ужин.","viene","vieni","veniamo"],["veniamo","Domani noi ___ da te in treno.","Завтра мы приедем к тебе на поезде.","veniamo","vengo","viene"]],"9308":[["posso","Io ___ leggere la prima frase?","Можно мне прочитать первое предложение?","posso","puoi","può"],["puoi","Tu ___ aprire il libro, per favore?","Ты можешь открыть книгу, пожалуйста?","puoi","posso","possiamo"],["può","Luca non ___ venire oggi.","Лука не может прийти сегодня.","può","puoi","possiamo"],["possiamo","Noi ___ prendere il treno delle otto.","Мы можем сесть на поезд в восемь.","possiamo","posso","può"]],"9309":[["più grande","Il libro di Luca è ___ del mio.","Книга Луки больше моей.","più grande","più piccolo","meno caro"],["più piccolo","Il mio zaino è ___ del tuo: c’è posto solo per un libro.","Мой рюкзак меньше твоего: в нём место только для одной книги.","più piccolo","più grande","meno caro"],["meno caro","Questo libro costa cinque euro, l’altro dieci: il primo è ___.","Эта книга стоит пять евро, другая десять: первая дешевле.","meno caro","più grande","più piccolo"],["difficile","Per me questo esercizio è ___: non capisco la domanda.","Для меня это упражнение трудное: я не понимаю вопрос.","difficile","facile","interessante"]],"9310":[["ho studiato","Ieri ___ italiano per due ore prima del test.","Вчера до теста я два часа занимался итальянским.","ho studiato","ho parlato","ho letto"],["ho parlato","Ieri ___ al telefono con mio padre.","Вчера я говорил с папой по телефону.","ho parlato","ho letto","ho studiato"],["ho letto","Prima di dormire ___ due pagine del libro.","Перед сном я прочитал две страницы книги.","ho letto","ho parlato","ho lavorato"],["abbiamo mangiato","Ieri noi ___ insieme al bar.","Вчера мы вместе поели в баре.","abbiamo mangiato","ho parlato","ho studiato"]],"9311":[["sono andato","Luca racconta: «Ieri ___ a casa di Anna».","Лука рассказывает: «Вчера я пошёл домой к Анне».","sono andato","sono andata","siamo tornati"],["sono andata","Anna racconta: «Ieri ___ al bar con Luca».","Анна рассказывает: «Вчера я пошла в бар с Лукой».","sono andata","sono andato","è arrivata"],["è arrivata","Mia sorella ___ alla stazione prima di me.","Моя сестра приехала на вокзал раньше меня.","è arrivata","è arrivato","sono partiti"],["siamo tornati","Luca e io ___ a casa dopo il lavoro.","Мы с Лукой вернулись домой после работы.","siamo tornati","sono andato","sono partiti"]],"2":[["buongiorno","___, signora Rossi!","Доброе утро, синьора Росси!","Buongiorno","Buonasera","Buonanotte"],["per favore","Un caffè, ___.","Кофе, пожалуйста.","per favore","prego","buonanotte"],["prego","— Grazie! — ___!","— Спасибо! — Не за что!","Prego","Scusi","Buonasera"]],"3":[["sono","Io ___ Luca.","Я Лука.","sono","sei","siamo"],["sei","Tu ___ Marco?","Ты Марко?","sei","sono","siete"],["siamo","Noi ___ amici.","Мы друзья.","siamo","siete","sono"]],"4":[["due","Ho ___ euro, non tre.","У меня два евро, а не три.","due","uno","cinque"],["quattro","Ho ___ biglietti: due più due.","У меня четыре билета: два плюс два.","quattro","cinque","sette"]],"5":[["domani","Non vado oggi, vado ___.","Я пойду не сегодня, а завтра.","domani","oggi","ieri"],["lunedì","Dopo domenica viene ___.","После воскресенья идёт понедельник.","lunedì","martedì","sabato"],["venerdì","Il ___ viene prima del sabato.","Пятница идёт перед субботой.","venerdì","giovedì","mercoledì"]],"6":[["sorella","Anna e io abbiamo gli stessi genitori: è mia ___.","У нас с Анной одни родители: она моя сестра.","sorella","madre","figlia"],["padre","Marco è il marito di mia madre. È mio ___.","Марко — муж моей мамы. Он мой отец.","padre","fratello","figlio"],["amica","Giulia non è mia sorella: è un’___.","Джулия не моя сестра, она подруга.","amica","figlia","madre"]],"7":[["acqua","Ho sete. Vorrei un bicchiere d’___.","Я хочу пить. Мне бы стакан воды.","acqua","vino","latte"],["pane","A colazione mangio ___ e formaggio.","На завтрак я ем хлеб и сыр.","pane","latte","vino"]],"8":[["verde","Il prato è ___.","Лужайка зелёная.","verde","nero","bianco"],["chiave","Per aprire la porta, mi serve la ___.","Чтобы открыть дверь, мне нужен ключ.","chiave","sedia","finestra"]],"9":[["dormire","Vado a letto per ___.","Я ложусь в кровать, чтобы поспать.","dormire","lavorare","mangiare"],["abitare","Vorrei ___ a Roma.","Я хотел бы жить в Риме.","abitare","vendere","aprire"],["aprire","Fa caldo. Puoi ___ la finestra?","Жарко. Можешь открыть окно?","aprire","prendere","finire"]],"10":[["andare","Domani voglio ___ a Roma.","Завтра я хочу поехать в Рим.","andare","fare","avere"],["avere","Vorrei ___ più tempo libero.","Я хотел бы иметь больше свободного времени.","avere","sapere","venire"],["fare","Che cosa vuoi ___ oggi?","Что ты хочешь сделать сегодня?","fare","avere","andare"]],"11":[["mi sveglio","Ogni mattina ___ alle sette.","Каждое утро я просыпаюсь в семь.","mi sveglio","faccio colazione","torno a casa"],["faccio colazione","Alle otto ___ con pane e caffè.","В восемь я завтракаю хлебом и кофе.","faccio colazione","studio","guardo"],["mai","Non bevo ___ caffè di sera.","Я никогда не пью кофе вечером.","mai","sempre","spesso"]],"12":[["mi piacciono","___ i film italiani.","Мне нравятся итальянские фильмы.","Mi piacciono","Mi piace","Odio"],["leggere","Mi piace ___ un libro la sera.","Мне нравится читать книгу вечером.","leggere","cucinare","viaggiare"],["preferisco","Tra il tè e il caffè, ___ il tè.","Из чая и кофе я предпочитаю чай.","preferisco","odio","amo"]],"13":[["farmacia","Per comprare una medicina, vado in ___.","Чтобы купить лекарство, я иду в аптеку.","farmacia","supermercato","negozio"],["contanti","Non pago con la carta. Pago in ___.","Я плачу не картой. Я плачу наличными.","contanti","carta","sacchetto"]],"14":[["tavolo per due","Buonasera, un ___, per favore.","Добрый вечер, столик на двоих, пожалуйста.","tavolo per due","dolce","menù"]],"15":[["a destra","Non girare a sinistra: gira ___.","Не поворачивай налево: поверни направо.","a destra","a sinistra","sempre dritto"],["stazione","Vado alla ___ per prendere il treno.","Я иду на вокзал, чтобы сесть на поезд.","stazione","fermata","aeroporto"],["lontano","Non andiamo a piedi: il centro è ___.","Не пойдём пешком: центр далеко.","lontano","vicino","a sinistra"]],"16":[["binario","Il treno parte dal ___ 4.","Поезд отправляется с четвёртого пути.","binario","biglietto","autobus"],["biglietto","Prima di salire sul treno, compro un ___.","Перед посадкой на поезд я покупаю билет.","biglietto","treno","taxi"]],"17":[["ho mangiato","Ieri a pranzo ___ una pizza.","Вчера на обед я съел пиццу.","ho mangiato","ho visto","ho comprato"],["sono andata","Ieri ___ al cinema, dice Anna.","Вчера я ходила в кино, говорит Анна.","sono andata","sono andato","ho lavorato"],["ho comprato","Ieri ___ un libro da regalare a Luca.","Вчера я купил книгу в подарок Луке.","ho comprato","ho visto","ho fatto"]],"18":[["presto","Ci vediamo ___, tra cinque minuti.","Скоро увидимся, через пять минут.","presto","stasera","più tardi"]],"19":[["fa freddo","Prendi il cappotto: fuori ___.","Возьми пальто: на улице холодно.","fa freddo","fa caldo","piove"],["piove","Apri l’ombrello: ___.","Раскрой зонт: идёт дождь.","piove","nevica","fa caldo"],["estate","In ___ fa caldo, soprattutto ad agosto.","Летом жарко, особенно в августе.","estate","autunno","inverno"]],"21":[["insegnante","Lavoro a scuola: sono ___.","Я работаю в школе: я преподаватель.","insegnante","ingegnere","cuoco"]],"22":[["quindi","Piove, ___ prendo l’ombrello.","Идёт дождь, поэтому я беру зонт.","quindi","però","anche"],["perché","Non esco ___ sono stanco.","Я не выхожу, потому что устал.","perché","quindi","anche"],["secondo me","___, questo libro è interessante.","По-моему, эта книга интересная.","Secondo me","Perché","Quindi"]],"23":[["può ripetere?","Scusi, non ho sentito bene. ___","Извините, я плохо расслышал. Можете повторить?","Può ripetere?","Come si chiama?","Può aiutarmi?"]],"24":[["insieme","Facciamo il progetto ___, io e te.","Делаем проект вместе, я и ты.","insieme","perfetto","viaggio"],["viaggio","Il ___ in Italia è durato una settimana.","Поездка в Италию длилась неделю.","viaggio","dialogo","progetto"]],"9501":[["solo andata","Non torno: ___, grazie.","Я не возвращаюсь: только в одну сторону, спасибо.","solo andata","andata e ritorno","dal binario"],["a che ora","___ parte il treno?","Во сколько отправляется поезд?","A che ora","Dal binario","Solo andata"]]};
+function gClozeKey(s){return String(s||"").normalize("NFC").toLowerCase().replace(/’/g,"'").trim().replace(/\s+/g," ")}
+function gClozeRow(id,i){var bank=gClozeBank[id];return bank&&Number.isInteger(i)&&i>=0?bank[i]||null:null}
+function gClozeOf(c,id){var row=c&&gClozeRow(id,c.cx);return row&&gClozeKey(row[0])===gClozeKey(c.w.it)?row:null}
+function gClozeMixQueue(q,id){
+  var rows=gClozeBank[id],lesson=D.lessons.find(function(x){return x.id===id});
+  if(!lesson||!rows||q.length<2||mode==="it")return q;
+  var intro=!!((D.introDone||{})[id]||(D.completed||{})[id]);
+  var local=(lesson.words||[]).filter(function(w){return intro||gKnown(w)}).map(function(w){return gClozeKey(w.it)});
+  if(!local.length)return q;
+  function covers(forms,value){return forms.some(function(f){return (" "+f+" ").includes(" "+value+" ")})}
+  var prior=D.lessons.slice(0,Math.max(0,D.lessons.indexOf(lesson))).flatMap(function(l){return (l.words||[]).filter(function(w){return Number(w.lv)>0})});
+  var known=local.concat(prior.map(function(w){return gClozeKey(w.it)}));
+  // Space contextual prompts between ordinary word prompts. Do not mask the first easy turn.
+  var remaining=Math.min(3,Math.max(1,Math.floor(q.length/3))),last=-2,used=new Set();
+  for(var j=1;j<q.length&&remaining;j++){
+    if(j-last<2)continue;
+    var c=q[j],key=gClozeKey(c.w.it);
+    if(!local.includes(key)||used.has(key))continue;
+    if(mode==="mix"&&c.side==="it"&&!q.some(function(a){return a!==c&&a.side==="it"}))continue;
+    var candidates=[];
+    rows.forEach(function(r,i){
+      if(gClozeKey(r[0])!==key||!r.slice(3,6).every(function(o){return covers(known,gClozeKey(o))}))return;
+      if(r.slice(6).some(function(w){return !known.includes(gClozeKey(w))}))return;
+      candidates.push(i);
+    });
+    if(!candidates.length)continue;
+    c.cx=candidates[Math.floor(Math.random()*candidates.length)];
+    // Cloze is production (Italian answer) even when the ordinary queue would test recognition.
+    c.side="ru";used.add(key);remaining--;last=j;
+  }
+  return q;
+}
+function gClozePlay(){
+  var c=S&&S.q[0],r=c&&gClozeOf(c,S.lessonId);
+  if(view==="study"&&S.flip&&r)say(r[1].replace("___",r[3]),false,true);
+}
+function gClozeOptions(c,r){return c.cxOpts||(c.cxOpts=shuffle(r.slice(3,6)))}
+function gClozePanel(c,r){
+  var halves=r[1].split("___"),picked=typeof c.choiceResult==="boolean",opts=gClozeOptions(c,r);
+  var shown=picked?esc(r[3]):'<span aria-hidden="true">···</span><span class="g-cx-sr">пропуск</span>';
+  var html='<section class="glass g-cx" aria-label="Задание с пропуском"><div class="lb">СЛОВО В КОНТЕКСТЕ</div><p class="mut">Вставь слово или выражение по смыслу.</p>'+
+    '<p class="g-cx-prompt" lang="it">'+esc(halves[0])+'<strong class="g-cx-blank">'+shown+'</strong>'+esc(halves[1])+'</p>'+
+    '<p class="g-cx-meaning">'+esc(r[2])+'</p></section>';
+  if(picked){
+    if(c.choiceResult===false)html+='<p class="mut g-cx-correction">Твой ответ: <b lang="it">'+esc(opts[c.choicePick])+'</b>. Правильно: <b lang="it">'+esc(r[3])+'</b>.</p>';
+    html+='<button type="button" class="g-cx-audio" onclick="gClozePlay()">'+gSticker("speaker")+' Послушать фразу</button>'+
+      gVerdictDock(c.choiceResult,"gCardChoiceNext()","g-card-choice-next");
+    return html;
+  }
+  return html+'<div class="g-cx-options" role="group" aria-label="Варианты ответа">'+opts.map(function(t,i){
+    return '<button type="button" lang="it" class="g-card-choice-option" data-haptic="verdict" onclick="gCardChoiceSelect('+i+',event.detail===0)">'+esc(t)+'</button>';
+  }).join('')+'</div>';
+}
+
 function gCardChoiceSelect(i,keyboard){
   if(view!=="study"||!S||!S.q.length||S.flip)return;
-  var run=S,c=run.q[0],choices=gCardChoices(c);
+  var run=S,c=run.q[0],cx=gClozeOf(c,run.lessonId),choices=cx?gClozeOptions(c,cx):gCardChoices(c);
   if(!Number.isInteger(i)||i<0||i>=choices.length||typeof c.choiceResult==="boolean")return;
   c.choicePick=i;
-  c.choiceResult=gCardChoiceKey(choices[i])===gCardChoiceKey(c.side==="it"?c.w.ru:c.w.it);
+  c.choiceResult=gCardChoiceKey(choices[i])===gCardChoiceKey(cx?cx[3]:c.side==="it"?c.w.ru:c.w.it);
   var ok=c.choiceResult;
   gAnswerHaptic(ok);
   gVerdictTone(ok,c.side==="ru"?function(){
-    if(view==="study"&&S===run&&S.q[0]===c)say(c.w.it);
+    if(view==="study"&&S===run&&S.q[0]===c)say(cx?cx[1].replace("___",cx[3]):c.w.it);
   }:null);
   if(!S.retry)gInsightsGrade(c.choiceResult);
-  flip(true);
+  if(cx){S.flip=true;render()}else flip(true);
   var next=app.querySelector(".g-card-choice-next");if(keyboard&&next)next.focus({preventScroll:true});
   gQueueAutoAdvance(ok,function(){
     return view==="study"&&S===run&&S.q[0]===c&&S.flip&&c.choiceResult===ok;
@@ -1511,14 +1576,119 @@ var gIntroBase=gIntro;gIntro=function(){var l=L();if(!l||!l.words.length)return;
 
 function gKnown(w){return !!(w.lv||w.due||gSeen()[gWordKey(w)])}
 function gUnique(words){var found=new Set();return words.filter(function(w){var k=gWordKey(w);if(found.has(k))return false;found.add(k);return true})}
-function gPrior(l){var i=D.lessons.indexOf(l);return gUnique(D.lessons.slice(0,Math.max(0,i)).flatMap(function(x){return x.words}).filter(gKnown))}
-function gMix(l){var own=l.words.filter(gKnown),prior=gPrior(l),due=prior.filter(isDue),rest=prior.filter(function(w){return !isDue(w)});return gUnique(own.concat(shuffle(due).concat(shuffle(rest)).slice(0,Math.min(5,Math.max(2,Math.ceil(own.length/2))))))}
+/* Thematic retrieval v1: never import random vocabulary into a lesson.
+   Require successful retrieval for supplementary words. Select evidence in the
+   actual Italian examples; no global catalogue fallback when there is too little. */
+function gTopicKey(s){return String(s||"").normalize("NFC").toLowerCase().replace(/ё/g,"е").replace(/[’‘ʼ'\x60]/g," ").replace(/[^\p{L}\p{N}]+/gu," ").trim().replace(/\s+/g," ")}
+function gConcept(w){return gTopicKey(w.it).replace(/^(?:il|lo|la|i|gli|le|l|un|una|uno) (?=\S)/,"")}
+function gTopicWords(a){var seen=new Set();return a.filter(function(w){if(!w||!w.it||!w.ru)return false;var k=gConcept(w);if(!k||seen.has(k))return false;seen.add(k);return true})}
+function gTopicPhrase(a){return (a||[]).filter(function(p){return p&&typeof p.it==="string"&&p.it.trim()&&typeof p.ru==="string"&&p.ru.trim()})}
+function gTopicContains(s,k){return (" "+s+" ").includes(" "+k+" ")}
+var gTopicGlue=new Set("a ad al allo alla ai alle all da dal dalla de del della dei degli delle di e ed o ma se il lo la i le gli un una uno l che per con senza in nel nello nella nei nelle su sul si ci ne non mi ti vi".split(" "));
+var gTopicPronouns=new Set("io tu lui lei noi voi loro".split(" "));
+var gTopicNumbers="zero uno due tre quattro cinque sei sette otto nove dieci undici dodici tredici quattordici quindici sedici diciassette diciotto diciannove venti".split(" ");
+var gTopicPronounLessons=new Set([3,9101,9106,9202,9203,9204,9205,9206,9207,9210,9302,9307,9308,9005,9006,9007]);
+function gTopicSense(w,example){
+  var k=gTopicKey(w.it),n=gTopicNumbers.indexOf(k);
+  if(n<0)return true;
+  // "sei" (six / you are), "sette" (seven / thirst misspelling is NOT an alias),
+  // and bare "uno" (one / article) must never be selected just on spelling.
+  if(k==="sei"||k==="uno"){
+    var numeric=/^\d+$/.test(String(w.ru).trim()),isNumber=k==="sei"?/(шест|(?:^|[^\d])6(?:[^\d]|$))/i.test(example.ru):/(один|одна|одно|одну|одн[ио]м|(?:^|[^\d])1(?:[^\d]|$))/i.test(example.ru);
+    if(numeric!==isNumber)return false;
+  }
+  return true;
+}
+function gTopicContext(l,w,phrases){
+  var k=gTopicKey(w.it),root=gConcept(w);
+  if(!k||gTopicGlue.has(k))return false;
+  if(gTopicPronouns.has(k)&&!gTopicPronounLessons.has(l.id))return false;
+  return phrases.some(function(p){
+    return (gTopicContains(p.key,k)||(root!==k&&gTopicContains(p.key,root)))&&gTopicSense(w,p);
+  });
+}
+function gEarlierMastered(l){
+  var index=D.lessons.indexOf(l);
+  return index<=0?[]:D.lessons.slice(0,index).flatMap(function(x){return (x.words||[]).filter(function(w){return w&&Number(w.lv)>0})});
+}
+function gPrior(l){
+  var own=new Set((l.words||[]).map(gConcept)),phrases=gTopicPhrase(l.sents).map(function(p){return{key:gTopicKey(p.it),ru:p.ru}});
+  // For a lesson without examples only its own vocabulary is safe.
+  return gTopicWords(gEarlierMastered(l).filter(function(w){return !own.has(gConcept(w))&&gTopicContext(l,w,phrases)}));
+}
+function gTopicSamePair(w){return gTopicKey(w.it)+"|"+gTopicKey(w.ru)}
+function gMix(l){
+  var seenOlder=gEarlierMastered(l),previous=new Set(seenOlder.map(gTopicSamePair));
+  var notDueBefore=new Set(seenOlder.filter(function(w){return !isDue(w)}).map(gTopicSamePair));
+  var own=gTopicWords((l.words||[]).filter(function(w){return gKnown(w)||!!(D.introDone||{})[l.id]}));
+  if(!own.length)return [];
+  // A repeated entry in the syllabus is not another new word. If all material
+  // is familiar, rotate a short refresher rather than replay the same full list.
+  var focus=own.filter(function(w){var k=gTopicSamePair(w);return !previous.has(k)||!notDueBefore.has(k)});
+  if(!focus.length)focus=shuffle(own).slice(0,6);
+  var extra=gPrior(l),quota=Math.min(2,Math.floor(focus.length/3));
+  var due=shuffle(extra.filter(isDue)),other=shuffle(extra.filter(function(w){return !isDue(w)}));
+  return gTopicWords(focus.concat(due.concat(other).slice(0,quota)));
+}
+function gReviewedForTopic(l){
+  var earlier=gEarlierMastered(l),lookup=new Map(earlier.map(function(w){return[gTopicSamePair(w),w]}));
+  return gTopicWords((l.words||[]).map(function(w){return w.lv>0?w:lookup.get(gTopicSamePair(w))}).filter(Boolean).concat(gPrior(l)));
+}
+function gTopicReview(){
+  var l=L();if(!l||!gReady())return;
+  var known=gReviewedForTopic(l),chosen=shuffle(known.filter(isDue)).concat(shuffle(known.filter(function(w){return !isDue(w)}))).slice(0,5);
+  if(!chosen.length){toast("Сначала дай верный ответ в карточках по теме.");return}
+  gTwoWayQuiz(chosen,known,l.id,true);
+}
+function gLessonRound(words,id){
+  var unique=gTopicWords(words),count=Number((D.completed||{})[id])||0;
+  // Direction alternates within a lesson and reverses next completed pass.
+  // Randomise order, not a second copy of every target.
+  var rows=unique.map(function(w,i){return{w:w,side:mode==="it"||mode==="ru"?mode:((i+count)%2?"ru":"it"),firstTry:true}});
+  return shuffle(rows);
+}
+function gThematicOptionPool(lessonId,inRun){
+  var l=Number.isSafeInteger(lessonId)&&D.lessons.find(function(x){return x.id===lessonId});
+  if(!l)return (inRun||[]).concat(allw().filter(gKnown));
+  var own=(l.words||[]).filter(function(w){return gKnown(w)||!!(D.introDone||{})[l.id]});
+  return gTopicWords(own.concat(gPrior(l)));
+}
+function gTopicChoices(c,pool){
+  var field=c.side==="it"?"ru":"it",front=c.side==="it"?"it":"ru",right=String(c.w[field]||"").trim(),k=gCardChoiceKey(right);
+  if(!k)return [];
+  // Reject alternatives that also translate the prompt (including slash/semicolon aliases).
+  function parts(t){return [gTopicKey(t)].concat(String(t).split(/[,;/]/).map(gTopicKey)).filter(Boolean)}
+  var same=new Set(parts(c.w[front])),blocked=new Set(parts(right));
+  pool.forEach(function(w){if(w&&parts(w[front]).some(function(a){return same.has(a)}))parts(w[field]).forEach(function(a){blocked.add(a)})});
+  var candidates=shuffle(pool).filter(function(w){return w&&w.it&&w.ru});
+  if(/^\d+$/.test(String(c.w.ru).trim()))candidates=candidates.filter(function(w){return /^\d+$/.test(String(w.ru).trim())}).sort(function(a,b){return Math.abs(+a.ru- +c.w.ru)-Math.abs(+b.ru- +c.w.ru)});
+  var wrong=[];candidates.some(function(w){
+    if(parts(w[front]).some(function(a){return same.has(a)}))return false;
+    var labels=parts(w[field]);if(!labels.length||labels.some(function(a){return blocked.has(a)}))return false;
+    labels.forEach(function(a){blocked.add(a)});wrong.push(String(w[field]).trim());return wrong.length===3;
+  });
+  return wrong.length?shuffle([right].concat(wrong)):[];
+}
 function gSeedSpiral(){var mods=[[9201,1,"Артикли и знакомые предметы","По темам уроков 3, 5–7 Петровой: род, неопределённый артикль, согласование. Существительные лучше запоминать с артиклем.",[["un libro","книга"],["una casa","дом"],["un amico","друг"],["una penna","ручка"],["nuovo","новый"],["nuova","новая"]],[["Io ho un libro.","У меня есть книга."],["Lei ha una penna.","У неё есть ручка."],["Noi abbiamo una casa.","У нас есть дом."]]],[9202,1,"Говорим о себе","Практика настоящего времени: личные местоимения и глаголы на -are. Основа — темы уроков 8–10 Петровой.",[["parlo","я говорю"],["parli","ты говоришь"],["parla","он/она говорит"],["parliamo","мы говорим"],["italiano","итальянский язык"],["russo","русский язык"],["non","не"]],[["Io parlo italiano.","Я говорю по-итальянски."],["Tu parli russo.","Ты говоришь по-русски."],["Lei non parla italiano.","Она не говорит по-итальянски."],["Noi parliamo italiano.","Мы говорим по-итальянски."]]],[9203,1,"Что мы делаем каждый день","Практика глаголов на -are: окончание меняется в зависимости от лица.",[["studio","я учусь"],["studi","ты учишься"],["lavora","он/она работает"],["studiamo","мы учимся"],["oggi","сегодня"],["a casa","дома"]],[["Io studio italiano.","Я изучаю итальянский."],["Tu studi oggi?","Ты сегодня учишься?"],["Lei lavora a casa.","Она работает дома."],["Noi studiamo italiano.","Мы изучаем итальянский."]]],[9204,1,"Что у меня есть","Avere — иметь. Ho, hai, ha, abbiamo, avete, hanno. Возраст и некоторые состояния также выражаются с avere.",[["ho","у меня есть"],["hai","у тебя есть"],["ha","у него/неё есть"],["abbiamo","у нас есть"],["avete","у вас есть"],["hanno","у них есть"]],[["Io ho due libri.","У меня две книги."],["Tu hai una penna?","У тебя есть ручка?"],["Lui ha un amico.","У него есть друг."],["Noi abbiamo una casa.","У нас есть дом."]]],[9205,2,"Что мы делаем — fare","Урок 15 Петровой, с. 110–115: неправильный глагол fare. Faccio, fai, fa, facciamo, fate, fanno.",[["faccio","я делаю"],["fai","ты делаешь"],["fa","он/она делает"],["facciamo","мы делаем"],["colazione","завтрак"],["una domanda","вопрос"]],[["Faccio colazione a casa.","Я завтракаю дома."],["Che fai oggi?","Что ты сегодня делаешь?"],["Facciamo una domanda.","Мы задаём вопрос."]]],[9206,2,"Глаголы на -ere и -ire","Урок 16 Петровой, с. 116–124. Примеры: leggere, dormire, capire. У части глаголов на -ire появляется -isc-.",[["leggo","я читаю"],["leggi","ты читаешь"],["dormo","я сплю"],["dormi","ты спишь"],["capisco","я понимаю"],["capisci","ты понимаешь"]],[["Io leggo un libro.","Я читаю книгу."],["Tu capisci l’italiano?","Ты понимаешь итальянский?"],["Non capisco.","Я не понимаю."],["Dormo a casa.","Я сплю дома."]]],[9207,2,"Знать и уметь — sapere","Урок 17 Петровой, с. 125–132. Sapere: so, sai, sa, sappiamo, sapete, sanno; sapere + инфинитив выражает умение.",[["so","я знаю"],["sai","ты знаешь"],["sa","он/она знает"],["sappiamo","мы знаем"],["parlare","говорить"],["leggere","читать"]],[["So leggere.","Я умею читать."],["Sai parlare italiano?","Ты умеешь говорить по-итальянски?"],["Non so.","Я не знаю."],["Lei sa parlare russo.","Она умеет говорить по-русски."]]],[9208,2,"Что мне нравится — piacere","Урок 18 Петровой, с. 133–141: косвенные местоимения и piacere. Mi piace + единственное число или инфинитив; mi piacciono + множественное число.",[["mi piace","мне нравится"],["ti piace","тебе нравится"],["mi piacciono","мне нравятся"],["la pizza","пицца"],["i libri","книги"],["la musica","музыка"]],[["Mi piace leggere.","Мне нравится читать."],["Ti piace la pizza?","Тебе нравится пицца?"],["Mi piacciono i libri.","Мне нравятся книги."],["Mi piace studiare italiano.","Мне нравится изучать итальянский."]]],[9209,2,"Предлоги и направления","Урок 19 Петровой, с. 142–150: сочетания предлогов с определёнными артиклями. a + il = al, in + il = nel, di + il = del.",[["al bar","в бар / в баре"],["nel libro","в книге"],["della casa","дома (родительный падеж)"],["alla stazione","на вокзал / на вокзале"],["vado","я иду"],["andiamo","мы идём"]],[["Vado al bar.","Я иду в бар."],["Andiamo alla stazione.","Мы идём на вокзал."],["Leggo nel libro.","Я читаю в книге."]]],[9210,2,"Что нужно сделать — dovere","Урок 20 Петровой, с. 151–158: модальный глагол dovere. Devo, devi, deve, dobbiamo, dovete, devono + инфинитив.",[["devo","я должен"],["devi","ты должен"],["deve","он/она должен"],["dobbiamo","мы должны"],["studiare","учиться"],["lavorare","работать"]],[["Devo studiare italiano.","Мне нужно учить итальянский."],["Tu devi lavorare oggi.","Тебе нужно сегодня работать."],["Dobbiamo andare alla stazione.","Нам нужно идти на вокзал."]]],[9211,2,"Просьбы и указания","Урок 21 Петровой, с. 159–169: повелительное наклонение. Для tu: parla, leggi, dormi; отрицание non + инфинитив.",[["parla","говори"],["leggi","читай"],["ascolta","слушай"],["aspetta","подожди"],["non parlare","не говори"],["per favore","пожалуйста"]],[["Parla italiano, per favore.","Говори по-итальянски, пожалуйста."],["Leggi il libro.","Читай книгу."],["Aspetta un minuto.","Подожди минуту."]]],[9212,2,"Мой распорядок дня","Урок 22 Петровой, с. 170–177: возвратные глаголы. Mi, ti, si, ci, vi, si перед спрягаемым глаголом.",[["mi sveglio","я просыпаюсь"],["mi alzo","я встаю"],["ti alzi","ты встаёшь"],["mi lavo","я умываюсь"],["ci prepariamo","мы готовимся"],["la mattina","утром"]],[["Mi sveglio la mattina.","Я просыпаюсь утром."],["Mi alzo e faccio colazione.","Я встаю и завтракаю."],["Oggi ci prepariamo a casa.","Сегодня мы готовимся дома."]]],[9213,2,"Что находится рядом","Урок 23 Петровой, с. 178: c’è — есть (единственное число), ci sono — есть (множественное).",[["c’è","есть (один предмет)"],["ci sono","есть (несколько предметов)"],["qui","здесь"],["vicino","рядом"],["un bar","бар"],["una stazione","вокзал"]],[["C’è un bar qui vicino?","Здесь рядом есть бар?"],["Ci sono due libri.","Здесь есть две книги."],["C’è una stazione vicino a casa.","Рядом с домом есть вокзал."]]]];mods.forEach(function(a){if(!D.lessons.some(function(l){return l.id===a[0]}))D.lessons.push({id:a[0],m:a[1],name:a[2],rule:a[3],words:a[4].map(function(w){return{it:w[0],ru:w[1],em:"",tr:"",lv:0,due:0}}),sents:a[5].map(function(w){return{it:w[0],ru:w[1]}})})});var bank=[[9102,[["Sì, grazie.","Да, спасибо."],["No, grazie.","Нет, спасибо."]]],[9103,[["Ciao! A presto!","Привет! До скорой встречи!"],["Buongiorno! Grazie.","Добрый день! Спасибо."]]],[9105,[["Dieci e due: dodici.","Десять и два: двенадцать."],["Dieci e cinque: quindici.","Десять и пять: пятнадцать."]]],[9106,[["Io sono qui.","Я здесь."],["Tu sei qui?","Ты здесь?"],["Noi siamo qui.","Мы здесь."]]],[3,[["Io sono Marco.","Я Марко."],["Lei è Anna.","Она Анна."],["Ciao, mi chiamo Anna.","Привет, меня зовут Анна."]]],[4,[["Ho venti anni.","Мне двадцать лет."],["Hai diciotto anni?","Тебе восемнадцать лет?"]]]];bank.forEach(function(a){var l=D.lessons.find(function(x){return x.id===a[0]});if(l)a[1].forEach(function(p){if(!l.sents.some(function(x){return x.it===p[0]}))l.sents.push({it:p[0],ru:p[1]})})});var order=[9101,9102,9103,9104,9105,1,9106,3,2,4,9204,9201,9202,9203,9001,9002,9003,9004,9005,9006,9007,9205,9206,9207,9208,9209,9210,9211,9212,9213];D.lessons.sort(function(a,b){var x=order.indexOf(a.id),y=order.indexOf(b.id);return (x<0?100:x)-(y<0?100:y)})}
 function gSpiralCards(){var l=L();if(!l||!gReady())return;var w=gMix(l);if(!w.length)return;startBeforeIntro(w,"Новые и знакомые слова");S.lessonId=l.id;S.isGlobal=false;render()}
 function gSpiralTest(){var l=L();if(!l||!gReady())return;var w=gMix(l);if(!w.length)return;P={t:"quiz",lessonId:l.id,q:shuffle(w).map(function(x,i){return{w:x,side:i%2?"ru":"it"}}),i:0,n:w.length,ok:0,err:[],res:null,pool:w,hard:false};setQ();view="game";render()}
 function gPhrasePool(l){
-  var current=(l.sents||[]).filter(function(p){return p&&p.it&&p.ru});
-  var i=D.lessons.indexOf(l),older=i<1?[]:D.lessons.slice(0,i).filter(function(x){return D.completed[x.id]||(D.introDone||{})[x.id]}).flatMap(function(x){return x.sents||[]}).filter(function(p){return p&&p.it&&p.ru});
+  var current=gTopicPhrase(l.sents),i=D.lessons.indexOf(l),seen=new Set(current.map(function(p){return gTopicKey(p.it)}));
+  if(!current.length||i<1)return current; // no inferred topic from a lesson title
+  var own=(l.words||[]).filter(function(w){var k=gTopicKey(w.it);return k&&!gTopicGlue.has(k)&&!gTopicPronouns.has(k)});
+  var local=new Set(current.flatMap(function(s){return gTopicKey(s.it).split(" ")}));
+  var older=D.lessons.slice(0,i).filter(function(x){return !!(D.completed||{})[x.id]}).flatMap(function(x){return gTopicPhrase(x.sents)}).filter(function(p){
+    var k=gTopicKey(p.it);if(seen.has(k))return false;
+    // At least one real objective AND an additional topical word shared with
+    // this lesson's own sentences; not an accidental article/pronoun match.
+    var valid=own.some(function(w){
+      var a=gTopicKey(w.it),b=gConcept(w);
+      if(!gTopicSense(w,p)||!(gTopicContains(k,a)||(a!==b&&gTopicContains(k,b))))return false;
+      var anchor=new Set(a.split(" "));
+      return k.split(" ").some(function(t){return local.has(t)&&!anchor.has(t)&&!gTopicGlue.has(t)&&!gTopicPronouns.has(t)});
+    });
+    if(valid)seen.add(k);return valid;
+  });
   return current.concat(older);
 }
 function gSpiralPhrases(){var l=L();if(!l||!gReady())return;var current=(l.sents||[]).filter(function(p){return p&&p.it&&p.ru}),older=gPhrasePool(l).slice(current.length);var unique=new Map();current.concat(shuffle(older).slice(0,3)).forEach(function(x){unique.set(x.it,x)});var w=Array.from(unique.values());if(!w.length){toast("В этом уроке нет фраз для тренировки. Выбери карточки или тест.");return}P={t:"sent",lessonId:l.id,q:shuffle(w).map(function(x){return{w:x,side:"ru"}}),i:0,n:w.length,ok:0,err:[],res:null,pool:l.words,hard:false};setQ();view="game";render()}
@@ -1532,13 +1702,13 @@ var gNextRender=render;render=function(){gNextRender();if(view==="home"){var h=a
 
 /* Two-way retrieval: every word has both directions, separated by other words. */
 function gRoundQueue(words){var a=shuffle(gUnique(words)),q=[],b=shuffle(a);if(a.length>1&&gWordKey(a[a.length-1])===gWordKey(b[0]))b.push(b.shift());var directions=new Map();a.forEach(function(w,i){var side=i%2?"ru":"it";directions.set(gWordKey(w),side);q.push({w:w,side:side,firstTry:true})});b.forEach(function(w){q.push({w:w,side:directions.get(gWordKey(w))==="it"?"ru":"it",firstTry:true})});return q}
-function gTwoWayCards(words,title,lessonId){var w=gUnique(words);if(!w.length){toast("Сначала познакомься со словами");return}var q=gRoundQueue(w);S={title:title,isGlobal:lessonId==null,lessonId:lessonId,q:q,n:q.length,known:0,flip:false,twoWay:true,stats:{}};view="study";gAudioStop();gStudySpeakFront();render()}
-gSpiralCards=function(){var l=L();if(!l||!gReady())return;gTwoWayCards(gMix(l),"Два направления · закрепление",l.id)};
+function gTwoWayCards(words,title,lessonId){var w=gUnique(words);if(!w.length){toast("Сначала познакомься со словами");return}var local=Number.isSafeInteger(lessonId),q=local?gLessonRound(w,lessonId):gRoundQueue(w);if(local&&typeof gClozeMixQueue==="function")q=gClozeMixQueue(q,lessonId);S={title:title,isGlobal:lessonId==null,lessonId:lessonId,q:q,n:q.length,known:0,flip:false,twoWay:!local,topicLesson:local,stats:{}};view="study";gAudioStop();gStudySpeakFront();render()}
+gSpiralCards=function(){var l=L();if(!l||!gReady())return;gTwoWayCards(gMix(l),"Слова по теме урока",l.id)};
 startReview=function(){var w=gUnique(dueWords());gTwoWayCards(w,"Повторение знакомых слов",null)};
-function gTwoWayQuiz(w,pool,id){
+function gTwoWayQuiz(w,pool,id,topicReview){
   w=gUnique(w);if(!w.length)return;
-  var q=gRoundQueue(w);
-  P={t:"quiz",lessonId:id,q:q,i:0,n:q.length,ok:0,err:[],res:null,pool:gUnique(pool),hard:false,twoWay:true,stats:{}};
+  var local=Number.isSafeInteger(id),q=local?gLessonRound(w,id):gRoundQueue(w);
+  P={t:"quiz",lessonId:id,q:q,i:0,n:q.length,ok:0,err:[],res:null,pool:gUnique(pool),hard:local&&!!hard,twoWay:!local,topicLesson:local,topicReview:!!topicReview,stats:{}};
   setQ();view="game";gAudioStop();
   if(q[0].side==="it")say(q[0].w.it);
   gAudioWarm(q.slice(0,4).map(function(x){return x.w.it}));
@@ -2169,7 +2339,7 @@ function gPracticeMark(p,c,ok){
       e={key:key,t:type,side:c.side,it:String(c.w.it),ru:String(c.w.ru),l:Number.isSafeInteger(p.lessonId)?p.lessonId:null,isSent:!!c.w.isSent,miss:0};
       db.errors.push(e);
     }
-    if(!ok)e.miss=Math.min(9999,(Number(e.miss)||0)+1);
+    if(!ok){e.miss=Math.min(9999,(Number(e.miss)||0)+1);if(gClozeOf(c,p.lessonId)){e.cx=c.cx;e.l=p.lessonId;}else delete e.cx;}
     e.last=Date.now();e.wrong=!ok;
     if(db.errors.length>80){
       db.errors.sort(function(a,b){return Number(b.wrong)-Number(a.wrong)||b.last-a.last});
@@ -2213,7 +2383,7 @@ function gStartMistakeRun(type,q,source,back){
   if(lesson)cur=lid;
   gAudioStop();
   var keep=source.original||(!source.retry&&source.n?{ok:source.t==="study"?source.known:source.ok,n:source.n}:null);
-  var list=q.map(function(c){return {w:c.w,side:c.side,firstTry:true}});
+  var list=q.map(function(c){var entry={w:c.w,side:c.side,firstTry:true};if(type==="study"&&gClozeOf(c,lid))entry.cx=c.cx;return entry});
   if(type==="study"){
     S={t:"study",q:list,n:list.length,known:0,err:[],flip:false,retry:true,isGlobal:!lesson,lessonId:lesson?lid:null,original:keep,back:back};
     view="study";gStudySpeakFront();render();window.scrollTo(0,0);return;
@@ -2242,7 +2412,7 @@ function gRepeatSaved(i){
   var found=candidates.find(function(w){return w&&w.it===e.it&&w.ru===e.ru});
   if(e.isSent)found=Object.assign({},found||{it:e.it,ru:e.ru},{isSent:true});
   if(!found)found={it:e.it,ru:e.ru};
-  gStartMistakeRun(e.t,[{w:found,side:e.side}],{lessonId:l?l.id:null,retry:true,pool:allw()},"errors");
+  gStartMistakeRun(e.t,[{w:found,side:e.side,cx:e.cx}],{lessonId:l?l.id:null,retry:true,pool:allw()},"errors");
 }
 function gErrorsPage(){
   var rows=gReviewErrors();
@@ -2264,13 +2434,13 @@ answer=function(ok){
     if(S.twoWay)gTrackPair(S.stats,c.w,c.side,ok);
     else if(c.firstTry)markSRS(c.w,ok);
   }
-  if(ok){S.known++;if(!S.retry&&c.firstTry)addXP(S.twoWay?2:5)}
+  if(ok){S.known++;if(!S.retry&&c.firstTry)addXP((S.twoWay||S.topicLesson)?2:5)}
   S.flip=false;
   if(!S.q.length){
     if(!S.retry){
       if(S.twoWay)gFinishPairs(S.stats);
       if(S.lessonId)D.completed[S.lessonId]=(D.completed[S.lessonId]||0)+1;
-      gRecordResult(S);addXP(S.twoWay?15:25);gComplete();
+      gRecordResult(S);addXP((S.twoWay||S.topicLesson)?15:25);gComplete();
     }
     gAfterCue(null);
   }else{
@@ -2293,7 +2463,7 @@ fin=function(ok){
   }
   if(ok){
     P.ok++;
-    if(!P.retry)addXP(P.twoWay?2:P.t==="dict"?10:6);
+    if(!P.retry)addXP((P.twoWay||P.topicLesson)?2:P.t==="dict"?10:6);
   }else P.err.push(c);
   P.combo=ok?(P.combo||0)+1:0;
   save();render();
@@ -2307,8 +2477,8 @@ nxt=function(){
     gAudioStop(true);gAfterCue(null);
     if(!P.retry){
       if(P.twoWay)gFinishPairs(P.stats);
-      if(P.lessonId)D.completed[P.lessonId]=(D.completed[P.lessonId]||0)+1;
-      gRecordResult(P);addXP(30);gComplete();
+      if(P.lessonId&&!P.topicReview)D.completed[P.lessonId]=(D.completed[P.lessonId]||0)+1;
+      if(!P.topicReview){gRecordResult(P);addXP(30)}gComplete();
     }
     save();render();window.scrollTo(0,0);return;
   }
