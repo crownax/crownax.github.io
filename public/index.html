@@ -208,6 +208,7 @@ summary::-webkit-details-marker{display:none}
 .g-result{padding:24px;text-align:center;margin:15px 0}.g-result-percent{font-size:clamp(36px,14vw,66px);line-height:1.04;display:block;margin:10px 0;color:var(--fg)}.g-result button{display:block;width:100%;margin-top:8px;min-height:44px}.g-error-entry{margin:8px 0;align-items:center;gap:10px}.g-error-entry div{min-width:0;overflow-wrap:anywhere}.g-error-entry small{display:block;margin-top:3px}.g-error-entry button{flex:none;min-height:44px}.g-lesson-score{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px 12px;padding:12px;margin:6px 0 12px}.g-mini-scene{display:block;width:100%;height:auto;max-height:147px;object-fit:cover;border-radius:16px;margin:8px 0 12px}.g-mini-exercise{width:min(100%,410px);max-height:100px;margin:0 auto 10px;}
 
 .g-verdict-replay{background:transparent!important;box-shadow:none!important;border:0!important;color:inherit!important;font-weight:750;padding:4px 0!important;min-height:44px;text-align:left}.g-verdict-replay:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.g-sv-list{padding:0;list-style:none;margin:6px 0 12px}.g-sv-list li{padding:6px 0;display:grid;grid-template-columns:minmax(4.5em,34%) minmax(0,1fr);gap:10px;border-bottom:1px solid #91a59a55;overflow-wrap:anywhere;line-height:1.35}.g-sv-list li:last-child{border-bottom:0}.g-sv-list b{font-size:1.03em}.g-sv-list span{opacity:.94}.g-sc-studio [data-gsv=begin]{margin:12px 0;min-height:44px}.g-lesson-study [data-gsv-glossary]{margin-top:12px}.g-sc-studio details.glass-sm{margin:10px 0}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
 <style>
@@ -463,6 +464,7 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 <script src="/audio/context-v1/manifest.js"></script>
 <script src="/audio/a1-treno-v1/manifest-r2.js"></script>
 <script src="/italiano-scenes-2da9514abb.js"></script>
+<script src="/italiano-dialogue-v4-f34dd91b79.js"></script>
 <script>
 var KEY="ital-course-3m-v1";
 var DAY=86400000;
@@ -3754,6 +3756,44 @@ function gSceneReplay(text,manual,role){
   gPlayCoursePhrase(text,false,!!manual);
 }
 var gSceneSettingNames={home:"Дом",street:"Город",cafe:"Кафе",shop:"Магазин",station:"Вокзал",school:"Учёба",office:"Работа",park:"Парк",clinic:"Поликлиника",travel:"Поездка",culture:"Культура",library:"Библиотека",museum:"Музей",theatre:"Театр",cinema:"Кино",sports:"Спорт",airport:"Аэропорт",hotel:"Отель",market:"Рынок",public:"Городские службы",civic:"Городские службы",seaside:"У моря",nature:"Природа",workshop:"Мастерская",community:"Местное сообщество",phone:"Звонок",online:"Онлайн",concert:"Концерт"};
+/* Authored dialog: first reply is the original scene; registered turns continue it. */
+function gScenePlan(id,slot,sc){
+  var all=typeof window.gSceneDialogueV4==="object"&&window.gSceneDialogueV4||{},raw=all[id+"/"+slot]||(all[id]&&all[id][slot])||sc.turns;
+  var cfg=Array.isArray(raw)?{turns:raw}:(raw||{}),base=Object.assign({},sc),first=cfg.firstTurn||{};
+  if(Object.keys(first).length){delete base.choices;delete base.variants;delete base.hintRu;delete base.note;delete base.repairIt;delete base.repairRu;}
+  ["cue","cueRu","prompt","answer","variants","choices","hintRu","note","repairIt","repairRu","orientRu","setup","title","speakerRu"].forEach(function(k){if(Object.prototype.hasOwnProperty.call(first,k))base[k]=first[k];});
+  ["closingIt","closingRu","outcome","consequence","setup","orientRu","title","preteach"].forEach(function(k){if(Object.prototype.hasOwnProperty.call(cfg,k))base[k]=cfg[k];});
+  var turns=Array.isArray(cfg.turns)?cfg.turns:[],legacy=false;
+  if(!turns.length&&gSceneText(base.nextIt)&&gSceneText(base.followPrompt)&&Array.isArray(base.followAnswers)&&base.followAnswers.some(gSceneText)){
+    legacy=true;var answers=base.followAnswers.filter(gSceneText);
+    turns=[{cue:base.nextIt,cueRu:base.nextRu,prompt:base.followPrompt,answer:answers[0],variants:answers.slice(1),voiceRole:"nextIt"}];
+  }
+  var usable=turns.filter(function(q){return q&&gSceneText(q.cue)&&gSceneText(q.answer)&&gSceneText(q.prompt);});
+  return {model:base,full:!legacy&&usable.length>=2,dialogue:[{cue:base.cue,cueRu:base.cueRu,prompt:base.prompt,answer:base.answer,variants:base.variants||[],speakerRu:base.speakerRu,voiceRole:"cue"}].concat(usable)};
+}
+function gSceneTurn(r){return r&&r.dialogue&&r.dialogue[r.turn];}
+function gSceneModeLabel(plan){
+  return plan.full?"Диалог · "+plan.dialogue.length+" реплики":plan.dialogue.length===2?"Короткий диалог · 2 реплики":"Короткая практика · 1 ответ";
+}
+function gSceneInstallBank(r){
+  var words=gSceneTokens(gSceneTurn(r).answer);
+  r.bank=shuffle(words.map(function(w,i){return {w:w,i:i};}));
+  if(r.bank.length>1&&r.bank.every(function(w,i){return gSceneClean(w.w)===gSceneClean(words[i]);}))r.bank.push(r.bank.shift());
+}
+function gSceneTranslation(r,tr){
+  if(!tr)return "";
+  return gSceneBtn(r.cueTranslated?"Скрыть перевод":"Перевод","translateCue","g-sc-help g-sc-tr-button",'data-action="scene-cue-translation" aria-controls="g-sc-cue-ru" aria-expanded="'+r.cueTranslated+'"')+
+    '<p id="g-sc-cue-ru" class="mut g-sc-cue-translation" lang="ru"'+(r.cueTranslated?"":" hidden")+'>'+esc(tr)+'</p>';
+}
+function gSceneContinue(r){
+  if(!r||view!=="sceneStudio"||!r.checked||r.checked==="review"||!gSceneCanFollow(r))return;
+  clearTimeout(gSceneAutoTimer);gAudioStop();gSceneNarrationStop();gSceneDragCancelPress();
+  var prev=gSceneTurn(r);
+  r.history.push({q:prev.cue,a:r.checked==="model"?prev.answer:r.last});
+  r.narrationPlaying=false;r.introLocked=false;r.turn++;r.followUsed=true;r.cueTranslated=false;
+  gSceneInstallBank(r);gSceneResetTurn(r);gScenePaint(true);
+  var now=gSceneTurn(r);gSceneReplay(now.cue,false,now.voiceRole||"turn"+r.turn);
+}
 function gScenePlace(s){
   if(gSceneText(s.placeRu))return s.placeRu;
   var context=[s.title,s.visual].map(gSceneText).join(" ").toLowerCase();
@@ -3775,8 +3815,12 @@ function gScenePlace(s){
   var found=places.find(function(p){return p[0].test(context);});
   return found?found[1]:Object.prototype.hasOwnProperty.call(gSceneSettingNames,s.setting)?gSceneSettingNames[s.setting]:"Ситуация";
 }
+function gSceneSlots(p){
+  return p.cards.map(function(s,i){return gScenePlan(p.id,i,s).full||p.draftsVisible?i:-1;}).filter(function(i){return i>=0;});
+}
 function gSceneDistinctPair(p){
-  var all=shuffle(p.cards.map(function(_,i){return i}));
+  var all=shuffle(gSceneSlots(p));if(!all.length)return [];
+
   var unused=all.filter(function(i){return !p.used.has(i);});
   var a=unused[0]??all[0];
   var other=function(i){return i!==a&&gScenePlace(p.cards[i])!==gScenePlace(p.cards[a]);};
@@ -3813,7 +3857,7 @@ function gScenePick(id,wordRun){
   if(!l||!Array.isArray(cards)||!cards.length)return;
   gCancelAutoAdvance();clearTimeout(gSceneAutoTimer);gAudioStop();
   gSceneNarrationStop();gLessonSceneRun=null;
-  gScenePicker={id:id,cards:cards,selected:[],used:new Set(),wordRun:wordRun||null,stage:Number(l.m)||1,independent:0};
+  gScenePicker={id:id,cards:cards,selected:[],draftsVisible:false,used:new Set(),wordRun:wordRun||null,stage:Number(l.m)||1,independent:0};
   cur=id;view="scenePicker";
   gSceneItWarm(id,cards);gScenePaintPicker(true);
 }
@@ -3825,20 +3869,21 @@ function gScenePickAgain(){
 function gScenePaintPicker(focus){
   var r=gScenePicker;if(!r||view!=="scenePicker")return;
   beforeIntroRenderNavHide();
-  var lesson=L(),count=r.cards.length,max=Math.min(2,count);
-  var title=count===6?"Шесть сцен":count+" ситуации";
+  var lesson=L(),slots=gSceneSlots(r),count=slots.length,drafts=r.cards.filter(function(s,i){return !gScenePlan(r.id,i,s).full;}).length,max=Math.min(2,count);
+  var title=count?(r.draftsVisible&&drafts===r.cards.length?"Черновые упражнения":"Ситуации урока"):"Диалоги урока";
   var h='<main class="g-sc-studio g-sc-picker"><header class="g-sc-head">'+gSceneBtn(r.wordRun?"← К итогам":"← К уроку","back","l")+'<span>ПРАКТИКА</span></header>';
   h+='<div class="g-sc-eyebrow">'+esc(lesson?lesson.name:"Ситуации урока")+'</div><h1 tabindex="-1">'+esc(title)+'</h1>';
-  h+='<p id="g-sc-picker-help" class="g-sc-picker-intro">Выбери одну или две ситуации. Проходить все не обязательно.</p>';
+  h+='<p id="g-sc-picker-help" class="g-sc-picker-intro">'+(count?"Выбери одну или две ситуации.":"В этом уроке полноценные диалоги ещё не готовы.")+'</p>';
+  if(drafts){h+='<div class="g-sc-context"><small>Черновые упражнения: короткие ответы, словарь ещё не проверен.</small> '+gSceneBtn(r.draftsVisible?"Скрыть черновые упражнения":"Открыть черновые упражнения","drafts","g-sc-help",'aria-expanded="'+r.draftsVisible+'"')+'</div>';}
   h+='<div class="g-sc-picker-list" role="group" aria-describedby="g-sc-picker-help" aria-label="Сценарии урока">';
-  h+=r.cards.map(function(s,i){
-    var chosen=r.selected.indexOf(i)>=0,used=r.used.has(i);
-    return '<button type="button" class="g-sc-pick-card" data-gsc="pick:'+i+'" aria-pressed="'+chosen+'"><span class="g-sc-pick-num">'+(i+1)+'</span><span class="g-sc-pick-name"><strong>'+esc(s.title)+'</strong><small>'+esc(gScenePlace(s))+(used?' · уже открывали финал':'')+'</small></span><i aria-hidden="true">'+(chosen?'✓':'+')+'</i></button>';
+  h+=slots.map(function(i){var s=r.cards[i];
+    var chosen=r.selected.indexOf(i)>=0,used=r.used.has(i),plan=gScenePlan(r.id,i,s);
+    return '<button type="button" class="g-sc-pick-card" data-gsc="pick:'+i+'" aria-pressed="'+chosen+'"><span class="g-sc-pick-num">'+(i+1)+'</span><span class="g-sc-pick-name"><strong>'+esc(plan.model.title)+'</strong><small>'+esc(gScenePlace(plan.model))+' · '+esc(gSceneModeLabel(plan))+(used?' · уже открывали финал':'')+'</small></span><i aria-hidden="true">'+(chosen?'✓':'+')+'</i></button>';
   }).join("")+'</div>';
-  h+='<div class="glass-sm g-sc-picker-actions"><span role="status" class="mut g-sc-count">Выбрано '+r.selected.length+' из '+max+'</span>';
-  h+=gSceneBtn(r.selected.length===1?"Начать сцену":"Начать выбранные","start","p g-sc-main",r.selected.length?"":"disabled");
+  if(count)h+='<div class="glass-sm g-sc-picker-actions"><span role="status" class="mut g-sc-count">Выбрано '+r.selected.length+' из '+max+'</span>';
+  if(count)h+=gSceneBtn(r.selected.length===1?"Начать сцену":"Начать выбранные","start","p g-sc-main",r.selected.length?"":"disabled");
   if(max>1)h+=gSceneBtn("Две разные сцены","surprise","g-sc-help");
-  h+='</div></main>';
+  h+=(count?'</div>':'')+'</main>';
   app.innerHTML=h;
   if(focus===true){var t=app.querySelector("h1");if(t)t.focus({preventScroll:true});window.scrollTo(0,0);}
   else if(Number.isInteger(focus)){var b=app.querySelector('[data-gsc="pick:'+focus+'"]');if(b)b.focus({preventScroll:true});}
@@ -3846,7 +3891,7 @@ function gScenePaintPicker(focus){
 function gSceneStart(id,wordRun,indices,gesture){
   if(!gScenePicker||gScenePicker.id!==id||gScenePicker.wordRun!==(wordRun||null))gScenePick(id,wordRun);
   var p=gScenePicker;if(!p||p.id!==id||p.wordRun!==(wordRun||null))return;
-  var chosen=Array.isArray(indices)?Array.from(new Set(indices.filter(function(i){return Number.isInteger(i)&&i>=0&&i<p.cards.length;}))).slice(0,2):gSceneDistinctPair(p);
+  var chosen=Array.isArray(indices)?Array.from(new Set(indices.filter(function(i){return Number.isInteger(i)&&i>=0&&i<p.cards.length&&gSceneSlots(p).includes(i);}))).slice(0,2):gSceneDistinctPair(p);
   if(!chosen.length)return;
   gCancelAutoAdvance();clearTimeout(gSceneAutoTimer);gAudioStop();
   gLessonSceneRun={id:id,cards:chosen.map(function(i){return p.cards[i];}),indices:chosen,index:0,advanced:p.stage>=3,stage:p.stage,wordRun:p.wordRun,entries:[],independent:p.independent};
@@ -3855,9 +3900,9 @@ function gSceneStart(id,wordRun,indices,gesture){
 function gSceneOpenCard(gesture){
   var r=gLessonSceneRun;if(!r||view!=="sceneStudio")return;
   clearTimeout(gSceneAutoTimer);gAudioStop();gSceneNarrationStop();
-  var sc=r.cards[r.index],words=gSceneTokens(sc.answer);
-  r.model=sc;r.turn=0;r.bank=shuffle(words.map(function(w,i){return {w:w,i:i};}));
-  if(r.bank.length>1&&r.bank.every(function(w,i){return gSceneClean(w.w)===gSceneClean(words[i]);}))r.bank.push(r.bank.shift());
+  var ix=r.index,plan=gScenePlan(r.id,r.indices[ix],r.cards[ix]),sc=plan.model;
+  r.model=sc;r.dialogue=plan.dialogue;r.isFullDialogue=plan.full;r.turn=0;r.history=[];
+  gSceneInstallBank(r);
   r.choices=[];r.cardIndependent=true;r.followUsed=false;r.skipFollow=false;r.cueTranslated=false;r.introLocked=false;r.narrationPlaying=false;
   r.guided=r.stage===1&&r.index===0&&r.independent===0;
   if(r.guided&&Array.isArray(sc.choices)){
@@ -3866,23 +3911,26 @@ function gSceneOpenCard(gesture){
     if(stock.length)r.choices=shuffle([sc.answer].concat(stock));
   }
   gSceneResetTurn(r);
-  var narrated=gesture===true&&r.guided&&gSceneNarrationPlay(r,true);gScenePaint(true);if(!narrated)gSceneReplay(sc.cue,false,"cue");
+  var started=false;
+  function begin(realGesture){
+    if(started||gLessonSceneRun!==r||r.index!==ix||view!=="sceneStudio")return;started=true;
+    var narrated=realGesture===true&&r.guided&&gSceneNarrationPlay(r,true);gScenePaint(true);if(!narrated)gSceneReplay(sc.cue,false,"cue");
+  }
+  if(typeof window.gSceneVocabularyGate==="function"&&window.gSceneVocabularyGate(r,begin,gesture===true))return;
+  begin(gesture===true);
 }
 function gSceneResetTurn(r){
   r.picked=[];r.selected=-1;r.draft="";r.checked=null;r.last="";r.hint=false;r.modelShown=false;r.assisted=false;
-  r.mode=!r.turn&&r.choices.length?"choice":!r.turn&&r.guided&&r.bank.length>1?"tiles":"free";
+  r.mode=!r.turn&&r.choices.length?"choice":(r.guided||r.turn&&r.stage===1)&&r.bank.length>0?"tiles":"free";
   r.shot=r.turn?"follow":"establish";
 }
 function gSceneOutcome(s){return gSceneText(s.outcome)||gSceneText(s.consequence);}
 function gSceneHasEnding(s){return !!(gSceneOutcome(s)||gSceneText(s.closingIt)||gSceneText(s.closingRu));}
-function gSceneCanFollow(r){
-  var s=r.model;
-  return !!(!r.skipFollow&&gSceneText(s.nextIt)&&gSceneText(s.followPrompt)&&Array.isArray(s.followAnswers)&&s.followAnswers.some(gSceneText));
-}
-function gSceneAnswers(r){return r.turn?r.model.followAnswers.filter(gSceneText):[r.model.answer].concat(r.model.variants||[]).filter(gSceneText);}
+function gSceneCanFollow(r){return !!r&&r.turn+1<r.dialogue.length;}
+function gSceneAnswers(r){var q=gSceneTurn(r);return [q.answer].concat(q.variants||[]).filter(gSceneText);}
 function gSceneBtn(text,act,cl,attrs){return '<button type="button" class="'+(cl||'')+'" data-gsc="'+act+'" '+(act==="check"?' data-haptic="verdict" ':'')+(attrs||'')+'>'+esc(text)+'</button>';}
 function gSceneAudioBtn(text,act,label){
-  var role=gSceneItRoles[act],r=gLessonSceneRun;
+  var r=gLessonSceneRun,role=act==="soundNext"&&r&&r.turn?(gSceneTurn(r).voiceRole||"turn"+r.turn):gSceneItRoles[act];
   var available=role&&r&&gSceneItLesson(r.id)?gSceneItInfo(r,role,text):text&&gAudioUrl(text);
   return available?gSceneBtn(label,act,"g-sc-audio"):"";
 }
@@ -3892,7 +3940,8 @@ function gSceneBubble(label,it,ru,act,extra){
 function gScenePaint(focusTitle){
   var r=gLessonSceneRun;if(!r||view!=="sceneStudio")return;
   beforeIntroRenderNavHide();
-  var s=r.model,sc=r.index,l=L(),classPilot=gSceneItLesson(r.id)&&r.id===3&&r.indices[r.index]===0,settled=r.checked!==null&&r.checked!=="review",done=settled&&(r.turn||!gSceneCanFollow(r));
+  if(typeof window.gSceneVocabularyPaint==="function"&&window.gSceneVocabularyPaint(r))return;
+  var turn=gSceneTurn(r),s=r.model,sc=r.index,l=L(),classPilot=gSceneItLesson(r.id)&&r.id===3&&r.indices[r.index]===0,settled=r.checked!==null&&r.checked!=="review",done=settled&&!gSceneCanFollow(r);
   var shot=done?"result":r.checked==="review"?"repair":r.turn?"follow":settled?"follow":r.shot;
   var art=typeof gSceneIllustration==="function"?gSceneIllustration(s,r.id,r.indices[sc],shot):"";
   var h='<main class="g-sc-studio"><header class="g-sc-head">'+gSceneBtn("← К сценам","all","l")+'<span>СЦЕНА '+(sc+1)+' / '+r.cards.length+'</span></header><div class="bar"><i style="width:'+((sc+1)/r.cards.length*100)+'%"></i></div>';
@@ -3909,13 +3958,13 @@ function gScenePaint(focusTitle){
     h+='</div>';
   }
   if(r.introLocked){app.innerHTML=h+'</main>';if(focusTitle){var top=app.querySelector("h1");if(top)top.focus({preventScroll:true});window.scrollTo(0,0);}return;}
-  if(s.cue&&!r.turn){
-    var tr=gSceneText(s.cueRu),translation=tr?gSceneBtn(r.cueTranslated?"Скрыть перевод":"Перевод","translateCue","g-sc-help g-sc-tr-button",'data-action="scene-cue-translation" aria-controls="g-sc-cue-ru" aria-expanded="'+r.cueTranslated+'"')+
-      '<p id="g-sc-cue-ru" class="mut g-sc-cue-translation" lang="ru"'+(r.cueTranslated?"":" hidden")+'>'+esc(tr)+'</p>':"";
-    h+=gSceneBubble(classPilot?"УЧИТЕЛЬ":"СОБЕСЕДНИК",s.cue,"","soundCue",translation);
+  if(r.history.length){
+    h+='<details class="g-sc-context"><summary>Предыдущие реплики ('+r.history.length+')</summary>'+r.history.map(function(q){
+      return '<p><small>Собеседник</small> <span lang="it">'+esc(q.q)+'</span><br><small>Ты</small> <span lang="it">'+esc(q.a)+'</span></p>';
+    }).join("")+'</details>';
   }
-  if(r.turn)h+=gSceneBubble(classPilot?"ОДНОКЛАССНИЦА":"СЛЕДУЮЩАЯ РЕПЛИКА",s.nextIt,(r.hint||(r.stage===1&&r.independent===0))?s.nextRu:"","soundNext");
-  h+='<section class="glass g-sc-response"><div class="g-sc-eyebrow">'+(r.turn?"ПРОДОЛЖИ РАЗГОВОР":sc===0?"ПЕРВАЯ СИТУАЦИЯ":"НОВАЯ СИТУАЦИЯ")+'</div><p class="g-sc-prompt">'+esc(r.turn?s.followPrompt:s.prompt)+'</p>';
+  if(turn.cue)h+=gSceneBubble(turn.speakerRu||(classPilot?(r.turn?"ОДНОКЛАССНИЦА":"УЧИТЕЛЬ"):"СОБЕСЕДНИК"),turn.cue,"",r.turn?"soundNext":"soundCue",gSceneTranslation(r,gSceneText(turn.cueRu)));
+  h+='<section class="glass g-sc-response"><div class="g-sc-eyebrow">'+(r.isFullDialogue?"ДИАЛОГ":r.dialogue.length>1?"КОРОТКИЙ ДИАЛОГ":"КОРОТКАЯ ПРАКТИКА")+' · РЕПЛИКА '+(r.turn+1)+' ИЗ '+r.dialogue.length+'</div><p class="g-sc-prompt">'+esc(turn.prompt)+'</p>';
   if(r.checked===null){
     if(r.mode==="choice"){
       h+='<p class="mut">Выбери реплику или напиши свой вариант.</p><div class="g-sc-bank">'+r.choices.map(function(w,i){return gSceneBtn(w,"choice:"+i,"g-sc-tile",'lang="it" data-haptic="verdict"');}).join("")+'</div>'+gSceneBtn("Ввести самостоятельно","type","g-sc-help");
@@ -3927,12 +3976,12 @@ function gScenePaint(focusTitle){
     }else{
       h+='<label for="g-sc-draft" class="mut">Твоя реплика по-итальянски</label><textarea id="g-sc-draft" lang="it" rows="2" maxlength="700" autocomplete="off" autocapitalize="sentences" spellcheck="false" placeholder="Напиши свой ответ…">'+esc(r.draft)+'</textarea><div class="g-sc-tools">';
       if(!r.hint)h+=gSceneBtn("Подсказка","hint","g-sc-help");
-      if(!r.turn&&r.stage<=2&&r.independent===0&&r.bank.length>1)h+=gSceneBtn("Собрать из слов","useTiles","g-sc-help");
+      if(r.stage<=2&&r.bank.length>0)h+=gSceneBtn("Собрать из слов","useTiles","g-sc-help");
       h+='</div>';
       if(r.hint){
         var hint=!r.turn?gSceneText(s.hintRu):"";
         if(hint)h+='<p class="mut g-sc-hint">'+esc(hint)+'</p>';
-        else if(!r.turn||!gSceneText(s.nextRu)){
+        else{
           var words=gSceneTokens(gSceneAnswers(r)[0]),head=words.length===1?Array.from(words[0]||"")[0]:words[0];
           if(head)h+='<p class="mut g-sc-hint">Начало одного возможного ответа: <b lang="it">'+esc(head)+'…</b></p>';
         }
@@ -3960,7 +4009,7 @@ function gScenePaint(focusTitle){
         if(gSceneText(s.closingRu))h+='<p class="mut">'+esc(s.closingRu)+'</p>';
         h+='</div>';
       }
-      if(!done)h+='<p class="mut">Можно ответить ещё раз в этой ситуации или сразу увидеть её финал.</p>';
+      if(!done)h+='<p class="mut">Собеседник продолжает разговор.</p>';
     }
     h+='</div>';
     if(r.checked==="review"){
@@ -3972,7 +4021,7 @@ function gScenePaint(focusTitle){
       }
       h+='</div>';
     }else if(done)h+=gSceneBtn("Дальше →","next","p g-sc-main");
-    else h+='<div class="g-sc-tools">'+gSceneBtn("Ответить ещё","follow","p")+gSceneBtn("К финалу","finish")+'</div>';
+    else h+='<div class="g-sc-tools">'+gSceneBtn("Продолжить разговор →","follow","p")+'</div>';
   }
   app.innerHTML=h+'</section></main>';
   if(focusTitle){var title=app.querySelector(".g-sc-studio h1");if(title)title.focus({preventScroll:true});window.scrollTo(0,0);}
@@ -3990,18 +4039,20 @@ function gSceneVerdict(){
   }else if(r.mode==="choice")gAnswerHaptic(false);
   gScenePaint();
   if(!ok&&!r.turn)gSceneReplay(r.model.repairIt,false,"repairIt");
-  if(ok&&!gSceneHasEnding(q)&&!gSceneCanFollow(r)){
+  if(ok&&gSceneCanFollow(r)){
+    var step=r.turn,idx=r.index;gSceneAutoTimer=setTimeout(function(){if(!document.hidden&&view==="sceneStudio"&&r===gLessonSceneRun&&idx===r.index&&step===r.turn&&r.checked==="ok")gSceneContinue(r);},650);
+  }else if(ok&&!gSceneHasEnding(q)&&!gSceneCanFollow(r)){
     var index=r.index;gSceneAutoTimer=setTimeout(function(){if(!document.hidden&&view==="sceneStudio"&&r===gLessonSceneRun&&index===r.index&&r.checked==="ok")gSceneNext();},600);
   }
 }
 function gSceneNext(){
-  var r=gLessonSceneRun;if(!r||!r.checked||r.checked==="review"||(!r.turn&&gSceneCanFollow(r)))return;
+  var r=gLessonSceneRun;if(!r||!r.checked||r.checked==="review"||gSceneCanFollow(r))return;
   clearTimeout(gSceneAutoTimer);gAudioStop();
   if(gScenePicker)gScenePicker.used.add(r.indices[r.index]);
-  r.entries.push({verdict:r.checked==="model"?"С образцом":r.checked==="self"?"Самопроверка":r.cardIndependent?"Самостоятельно":"С опорой",follow:r.followUsed,outcome:gSceneOutcome(r.model)});
+  r.entries.push({verdict:r.checked==="model"?"С образцом":r.checked==="self"?"Самопроверка":r.cardIndependent?"Самостоятельно":"С опорой",turnCount:r.turn+1,outcome:gSceneOutcome(r.model)});
   if(++r.index<r.cards.length){gSceneOpenCard();return}
   var html='<main class="g-sc-studio glass g-sc-end"><div class="g-sc-eyebrow">ПРАКТИКА В КОНТЕКСТЕ</div><h1 tabindex="-1">'+(r.cards.length===1?"Сцена пройдена":"Сцены пройдены")+'</h1>'+r.cards.map(function(s,i){
-    var e=r.entries[i];return '<div class="g-sc-result"><b>'+esc(s.title)+'</b><span>'+esc(e.verdict)+(e.follow?" · 2 реплики":"")+'</span>'+(e.outcome?'<p class="g-sc-outcome">'+esc(e.outcome)+'</p>':'')+'</div>';
+    var e=r.entries[i];return '<div class="g-sc-result"><b>'+esc(s.title)+'</b><span>'+esc(e.verdict)+(" · "+e.turnCount+(e.turnCount===1?" ответ":" ответа"))+'</span>'+(e.outcome?'<p class="g-sc-outcome">'+esc(e.outcome)+'</p>':'')+'</div>';
   }).join("")+'<p class="mut">Это практика в контексте, а не оценка уровня языка.</p>'+gSceneBtn("Выбрать ещё сцены","all","p g-sc-main")+gSceneBtn(r.wordRun?"К итогам карточек":"К уроку","back","g-sc-main")+'</main>';
   view="sceneSummary";app.innerHTML=html;var title=app.querySelector("h1");if(title)title.focus({preventScroll:true});window.scrollTo(0,0);
 }
@@ -4026,10 +4077,13 @@ app.addEventListener("click",function(e){
   if(view==="scenePicker"&&gScenePicker){
     var p=gScenePicker;
     if(a==="back"){gSceneClose();return;}
+    if(a==="drafts"){
+      p.draftsVisible=!p.draftsVisible;p.selected=p.selected.filter(function(i){return gSceneSlots(p).includes(i);});gScenePaintPicker(false);return;
+    }
     if(a==="surprise"){if(e.isTrusted)gSceneItPrime(p.id);gSceneStart(p.id,p.wordRun,gSceneDistinctPair(p),e.isTrusted);return;}
     if(a==="start"){if(e.isTrusted)gSceneItPrime(p.id);gSceneStart(p.id,p.wordRun,p.selected,e.isTrusted);return;}
     if(a.startsWith("pick:")){
-      var i=Number(a.slice(5));if(!Number.isInteger(i)||i<0||i>=p.cards.length)return;
+      var i=Number(a.slice(5));if(!Number.isInteger(i)||!gSceneSlots(p).includes(i))return;
       var slot=p.selected.indexOf(i);
       if(slot>=0)p.selected.splice(slot,1);
       else if(p.selected.length<2)p.selected.push(i);
@@ -4047,12 +4101,12 @@ app.addEventListener("click",function(e){
   }
   if(a==="intro"&&!r.turn){if(gSceneNarrationPlay(r,false))gScenePaint(false);return;}
   if(r.introLocked)return;
-  if(a==="translateCue"&&!r.turn&&gSceneText(r.model.cueRu)){
+  if(a==="translateCue"&&gSceneText(gSceneTurn(r).cueRu)){
     r.cueTranslated=!r.cueTranslated;gScenePaint(false);var tr=app.querySelector('[data-gsc="translateCue"]');if(tr)tr.focus({preventScroll:true});return;
   }
   if(a==="soundCue"){if(r.narrationPlaying){gSceneNarrationStop();r.narrationPlaying=false;gScenePaint(false);}gSceneReplay(r.model.cue,true,"cue");return}
-  if(a==="soundNext"&&r.turn){gSceneReplay(r.model.nextIt,true,"nextIt");return}
-  if(a==="soundEnd"&&r.checked&&r.checked!=="review"&&(r.turn||!gSceneCanFollow(r))){gSceneReplay(r.model.closingIt,true,"closingIt");return}
+  if(a==="soundNext"&&r.turn){var turn=gSceneTurn(r);gSceneReplay(turn.cue,true,turn.voiceRole||"turn"+r.turn);return}
+  if(a==="soundEnd"&&r.checked&&r.checked!=="review"&&!gSceneCanFollow(r)){gSceneReplay(r.model.closingIt,true,"closingIt");return}
   if(a==="soundAnswer"&&r.checked==="review"&&r.modelShown){gSceneReplay(gSceneAnswers(r)[0],true);return}
   if(a==="soundRepair"&&r.checked==="review"&&!r.turn){gSceneReplay(r.model.repairIt,true,"repairIt");return}
   if(a==="check"){gSceneVerdict();return}
@@ -4068,15 +4122,12 @@ app.addEventListener("click",function(e){
       return;
     }
     if(a==="next"){gSceneNext();return}
-    if(!r.turn&&gSceneCanFollow(r)){
-      if(a==="follow"){clearTimeout(gSceneAutoTimer);gAudioStop();gSceneNarrationStop();r.narrationPlaying=false;r.turn=1;r.followUsed=true;gSceneResetTurn(r);gScenePaint(true);gSceneReplay(r.model.nextIt,false,"nextIt");}
-      if(a==="finish"){r.skipFollow=true;gScenePaint(false);}
-    }
+    if(a==="follow")gSceneContinue(r);
     return;
   }
   if(a==="type"){r.mode="free";r.draft=r.picked.map(function(i){return r.bank[i].w}).join(" ");r.assisted=true;}
   else if(a==="hint"){r.hint=true;r.assisted=true;}
-  else if(a==="useTiles"&&!r.turn){r.mode="tiles";r.assisted=true;}
+  else if(a==="useTiles"&&r.stage<=2&&r.bank.length>0){r.mode="tiles";r.assisted=true;}
   else if(a.startsWith("add:")){var n=Number(a.slice(4));if(!Number.isInteger(n)||n<0||n>=r.bank.length||r.picked.includes(n))return;r.shot="dialogue";r.picked.push(n);r.selected=r.picked.length-1;}
   else if(a.startsWith("sel:")){r.selected=Number(a.slice(4));}
   else if(a==="remove"&&r.selected>=0){r.picked.splice(r.selected,1);r.selected=Math.min(r.selected,r.picked.length-1);}
@@ -4165,7 +4216,7 @@ app.addEventListener("keydown",function(e){
 });
 function gSceneEntry(box,ref,id){
   if(!box||box.querySelector('[data-gsc="enter"]'))return;
-  var b=document.createElement("button");b.type="button";b.dataset.gsc="enter";b.className="g-sc-entry";var count=gSceneBook(id).length;b.textContent="Сцены · "+count+(count===2?" ситуации":" ситуаций");
+  var b=document.createElement("button");b.type="button";b.dataset.gsc="enter";b.className="g-sc-entry";var cards=gSceneBook(id),count=cards.filter(function(s,i){return gScenePlan(id,i,s).full;}).length;b.textContent=count?"Сцены · диалоги ("+count+")":"Сцены · черновые упражнения";
   if(ref)ref.after(b);else box.appendChild(b);
 }
 var gScenePrevRender=render;render=function(){
@@ -4183,6 +4234,84 @@ var gScenePrevRender=render;render=function(){
 };
 
 
+/* Dialogue vocabulary v4: separate lesson glossary, before assessed turns; never marks SRS/XP. */
+(function(){
+'use strict';
+var gate=null, memory=new Map(),sessionSeen=new Set();
+function toks(s){return String(s||'').normalize('NFC').toLocaleLowerCase('it').match(/[\p{L}\p{M}]+|[0-9]+/gu)||[];}
+function pair(row){return toks(row.it).join(' ')+'|'+String(row.ru).trim();}
+function unique(a){var seen=new Set();return a.filter(function(p){if(!p||!p.it||!p.ru||seen.has(pair(p)))return false;seen.add(pair(p));return true;});}
+// Supplementary exact forms for a learner who jumped straight here, including common words.
+// These explanations are intentionally contextual, not a lemma-based guess.
+var basics=[
+['un libro','книга (мужской род)'],['una penna','ручка (женский род)'],['una casa','дом (женский род в итальянском)'],['un amico','друг (мужской род)'],
+['nuovo','новый (мужской род)'],['nuova','новая (женский род)'],['hai','у тебя есть (tu, глагол avere)'],['ho','у меня есть (io, глагол avere)'],['è','это / он / она есть (форма essere)'],['io','я'],['il','определённый артикль мужского рода'],['la','определённый артикль женского рода'],['un','неопределённый артикль мужского рода'],['una','неопределённый артикль женского рода'],
+['sì','да'],['no','нет'],['grazie','спасибо'],['prego','пожалуйста; здесь: «конечно, бери»'],['per','для; на (например, на две ночи)'],['bene','хорошо'],['due','два / две'],['e','и; в начале вопроса также «а»'],['Marco','Марко (имя)'],['come','как'],['qui','здесь'],['quanto costa?','сколько стоит?'],['dieci','десять'],['euro','евро'],['grande','большой / большая'],['uno','один'],['libro','книга'],['casa','дом'],['amico','друг'],['penna','ручка']].map(function(a){return {it:a[0],ru:a[1]};});
+function makeList(model,turns,lid){
+ var exact=new Set(),newRows=unique(Array.isArray(model.preteach)?model.preteach:[]);
+ turns.forEach(function(t){[t.cue,t.answer,t.repairIt].forEach(function(raw){toks(raw).forEach(function(x){exact.add(x);});});});
+ [model.repairIt,model.closingIt].forEach(function(raw){toks(raw).forEach(function(x){exact.add(x);});});
+ // Any Italian alternatives a learner must choose between are visible on screen, unlike accepted free-input aliases.
+ (Array.isArray(model.choices)?model.choices:[]).forEach(function(raw){toks(raw).forEach(function(x){exact.add(x);});});
+ var missing=new Set(exact);
+ newRows.forEach(function(p){toks(p.it).forEach(function(x){missing.delete(x);});});
+ var own=(D.lessons||[]).find(function(l){return l.id===lid;}),at=(D.lessons||[]).indexOf(own);
+ var nearby=at<0?[]:(D.lessons||[]).slice(0,at+1).reverse().reduce(function(a,l){return a.concat(l.words||[]);},[]);
+ var used=[];
+ function take(row){var words=toks(row.it);if(!words.length||!words.every(function(w){return exact.has(w);})||!words.some(function(w){return missing.has(w);}))return;used.push({it:row.it,ru:row.ru});words.forEach(function(w){missing.delete(w);});}
+ // The content editor has final say about the meaning of new phrases, e.g. per ("in exchange for" vs "for you").
+ basics.forEach(take);unique(nearby).forEach(take);
+ return {fresh:newRows,review:unique(used),missing:Array.from(missing)};
+}
+window.gScenePreparedVocabulary=makeList;
+function key(){try{var identity=typeof gInsightsStorageKey==='function'&&gInsightsStorageKey();return identity?'italiano:scene-words:v4:'+String(identity).split(':').slice(2).join(':'):null;}catch(e){return null;}}
+function knownSet(){var k=key();if(!k)return sessionSeen;
+ if(memory.has(k))return memory.get(k);
+ var items=[];try{var data=JSON.parse(localStorage.getItem(k)||'[]');if(Array.isArray(data))items=data.filter(function(x){return typeof x==='string';}).slice(-2000);}catch(e){}
+ var s=new Set(items);memory.set(k,s);return s;
+}
+function mark(rows){var s=knownSet();rows.forEach(function(p){s.add(pair(p));});var k=key();if(k)try{localStorage.setItem(k,JSON.stringify(Array.from(s).slice(-2000)));}catch(e){}}
+function introduced(row){var k=pair(row),text=toks(row.it).join(' ');
+ if(knownSet().has(k))return true;
+ // Never infer that a student knows an inflected form from lemma matching, finished lesson or XP.
+ return (D.lessons||[]).some(function(l){return (l.words||[]).some(function(w){return pair(w)===k&&((Number(w.lv)||0)>0||!!((D.introduced||{})[gWordKey(w)]));});});}
+function listHTML(rows){return '<ul class="g-sv-list">'+rows.map(function(w){return '<li><b lang="it">'+esc(w.it)+'</b><span>'+esc(w.ru)+'</span></li>';}).join('')+'</ul>';}
+function titleFit(el){var title=el&&el.querySelector('h1');if(title)title.focus({preventScroll:true});try{window.scrollTo(0,0);}catch(e){}}
+window.gSceneVocabularyPaint=function(r){if(!gate||gate.run!==r||gate.ix!==r.index||view!=='sceneStudio')return false;
+ var g=gate,help='Это знакомство, а не проверка. Сначала посмотри, как эти слова прозвучат в разговоре.';
+ if(g.blocked){app.innerHTML='<main class="g-sc-studio"><button type="button" class="l" data-gsv="back">← К выбору</button><h1 tabindex="-1">Диалог ещё редактируется</h1><p>Для части слов пока нет объяснения. Здесь не будет проверки на незнакомые слова.</p></main>';return true;}
+ var fresh=g.fresh,review=g.review,showReview=true;
+ var h='<main class="g-sc-studio g-sc-picker"><button type="button" class="l" data-gsv="back">← К выбору</button><div class="g-sc-eyebrow">'+esc(r.model.title)+'</div><h1 tabindex="-1">Перед диалогом</h1><p class="mut">'+help+'</p>';
+ if(fresh.length)h+='<section class="glass-sm"><h2>Слова и выражения</h2>'+listHTML(fresh)+'</section>';
+ if(review.length)h+='<details class="glass-sm"'+(showReview?' open':'')+'><summary>Повторить основу · '+review.length+'</summary>'+listHTML(review)+'</details>';
+ h+='<button type="button" class="p g-sc-main" data-gsv="begin">Слова понятны · начать диалог</button></main>';app.innerHTML=h;return true;
+};
+window.gSceneVocabularyGate=function(r,begin,gesture){
+ gate=null;if(!r||!r.isFullDialogue)return false;
+ var v=makeList(r.model,r.dialogue,r.id),fresh=v.fresh.filter(function(w){return !introduced(w);}),review=v.review.filter(function(w){return !introduced(w);});
+ if(!v.missing.length&&!fresh.length&&!review.length)return false;
+ gate={run:r,ix:r.index,begin:begin,fresh:fresh,review:review,blocked:!!v.missing.length};
+ window.gSceneVocabularyPaint(r);titleFit(app);return true;
+};
+app.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-gsv]');if(!b)return;
+ var g=gate;if(!g||view!=='sceneStudio'||g.run!==gLessonSceneRun||g.ix!==g.run.index)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(b.dataset.gsv==='back'){gate=null;gScenePickAgain();return;}
+ if(b.dataset.gsv==='begin'&&!g.blocked){gate=null;
+ // Self-confirmation of the displayed vocabulary, never graded as known for course progress.
+ mark(g.fresh.concat(g.review));g.begin(true);}
+},true);
+function addLessonGlossary(){var lesson=L(),host=app.querySelector('.g-lesson-study');if(!lesson||!host||host.querySelector('[data-gsv-glossary]')||typeof gScenePlan!=='function')return;
+ var raw=gSceneBook(lesson.id);if(!Array.isArray(raw))return;
+ var plans=raw.map(function(s,i){return gScenePlan(lesson.id,i,s);}).filter(function(p){return p.full;});if(!plans.length)return;
+ var rows=unique(plans.reduce(function(a,p){var x=makeList(p.model,p.dialogue,lesson.id);return a.concat(x.fresh);},[]));
+ if(!rows.length)return;
+ var el=document.createElement('details');el.className='glass-sm';el.dataset.gsvGlossary='1';
+ el.innerHTML='<summary>Слова для диалогов · '+rows.length+'</summary><p class="mut">Здесь можно заранее разобрать выражения из сцен урока. Перед сценой повторим только то, что понадобится в ней.</p>'+listHTML(rows);
+ host.appendChild(el);
+}
+var prior=render;render=function(){var value=prior.apply(this,arguments);if(view==='lesson')addLessonGlossary();return value;};
+})();
 gInsightsInstall();
 load(function(){
   gSeedBook();
