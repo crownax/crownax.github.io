@@ -464,7 +464,10 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 <script src="/audio/context-v1/manifest.js"></script>
 <script src="/audio/a1-treno-v1/manifest-r2.js"></script>
 <script src="/italiano-scenes-2da9514abb.js"></script>
-<script src="/italiano-dialogue-v4-43f82b74c9.js"></script>
+<script src="/italiano-dialogue-v4-b2447a63f2.js"></script>
+<script src="/italiano-dialogue-v4-561331e118.js"></script>
+<script src="/italiano-dialogue-v4-6df8961022.js"></script>
+<script src="/italiano-dialogue-v4-ccdf5f237a.js"></script>
 <script>
 var KEY="ital-course-3m-v1";
 var DAY=86400000;
@@ -4051,7 +4054,7 @@ function gSceneNext(){
   var r=gLessonSceneRun;if(!r||!r.checked||r.checked==="review"||gSceneCanFollow(r))return;
   clearTimeout(gSceneAutoTimer);gAudioStop();
   if(gScenePicker)gScenePicker.used.add(r.indices[r.index]);
-  r.entries.push({verdict:r.checked==="model"?"С образцом":r.checked==="self"?"Самопроверка":r.cardIndependent?"Самостоятельно":"С опорой",turnCount:r.turn+1,outcome:gSceneOutcome(r.model)});
+  r.entries.push({verdict:r.checked==="model"?"С образцом":r.checked==="self"?"Самопроверка":r.cardIndependent?"Самостоятельно":"С опорой",turnCount:r.turn+1,outcome:gSceneOutcome(r.model)||gSceneText(r.model.closingRu)});
   if(++r.index<r.cards.length){gSceneOpenCard();return}
   var html='<main class="g-sc-studio glass g-sc-end"><div class="g-sc-eyebrow">ПРАКТИКА В КОНТЕКСТЕ</div><h1 tabindex="-1">'+(r.cards.length===1?"Сцена пройдена":"Сцены пройдены")+'</h1>'+r.cards.map(function(s,i){
     var e=r.entries[i];return '<div class="g-sc-result"><b>'+esc(s.title)+'</b><span>'+esc(e.verdict)+(" · "+e.turnCount+(e.turnCount===1?" ответ":" ответа"))+'</span>'+(e.outcome?'<p class="g-sc-outcome">'+esc(e.outcome)+'</p>':'')+'</div>';
@@ -4282,7 +4285,7 @@ var links=[
  ['con me','со мной'],['con te','с тобой'],['da qui','отсюда'],['che ore sono?','который час?']
 ].map(function(a){return {it:a[0],ru:a[1]};});
 function makeList(model,turns,lid){
- var lines=[],newRows=unique(Array.isArray(model.preteach)?model.preteach:[]);
+ var lines=[],modelAnswers=new Set(turns.flatMap(function(q){return[q.answer].concat(q.variants||[]);}).map(function(t){return toks(t).join(' ');})),newRows=unique(Array.isArray(model.preteach)?model.preteach:[]);
  function raw(s){var ts=toks(s);if(ts.length)lines.push(ts);}
  turns.forEach(function(t){[t.cue,t.answer,t.repairIt].forEach(raw);});
  [model.repairIt,model.closingIt].forEach(raw);
@@ -4300,13 +4303,13 @@ function makeList(model,turns,lid){
  function take(w){if(cover(w))used.push(w);}
  // Review true source expressions only in contiguous, unchanged order. No inferred meanings for
  // an isolated form from an unrelated sentence; exact reused bilingual examples are also useful.
- src.examples.forEach(function(w){if(lines.some(function(ts){return ts.join(' ')===toks(w.it).join(' ');}))take(w);});src.words.forEach(take);basics.forEach(take);links.forEach(take);
+ src.examples.forEach(function(w){var key=toks(w.it).join(' ');if(!modelAnswers.has(key)&&lines.some(function(ts){return ts.join(' ')===key;}))take(w);});src.words.forEach(take);basics.forEach(take);links.forEach(take);
  var missing=new Set();lines.forEach(function(ts,i){ts.forEach(function(t,j){if(!marked[i][j])missing.add(t);});});
  return {fresh:newRows,review:unique(used),missing:Array.from(missing)};
 }
 window.gScenePreparedVocabulary=makeList;
 function key(){try{var identity=typeof gInsightsStorageKey==='function'&&gInsightsStorageKey();return identity?'italiano:scene-words:v4:'+String(identity).split(':').slice(2).join(':'):null;}catch(e){return null;}}
-function knownSet(){var k=key();if(!k)return sessionSeen;
+function knownSet(){var k=key();if(!k)return new Set();
  if(memory.has(k))return memory.get(k);
  var items=[];try{var data=JSON.parse(localStorage.getItem(k)||'[]');if(Array.isArray(data))items=data.filter(function(x){return typeof x==='string';}).slice(-2000);}catch(e){}
  var s=new Set(items);memory.set(k,s);return s;
