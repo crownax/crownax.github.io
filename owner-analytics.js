@@ -42,6 +42,18 @@ SELECT COALESCE(SUM(days_open>0),0) visitors,COALESCE(SUM(sessions),0) sessions,
   COALESCE(SUM(days_open>0 AND completed>0),0) engaged_visitors FROM per_actor`;
 export async function analyticsApi(req,env,url,u){
   const owner=ownerId(env), path=url.pathname.slice(base.length), allowed=!!owner&&u.id===owner;
+  if(path==="repair-series-20261220"){
+    if(!allowed)return answer({error:"Нет доступа"},403);
+    if(req.method!=="POST")return answer({error:"Метод не поддерживается"},405);
+    if(Date.now()>Date.parse("2026-12-21T21:00:00Z"))return answer({error:"Код истёк"},410);
+    const raw=req.headers.get("X-Italiano-Repair-Code")||"";
+    if(!/^[A-Za-z0-9_-]{36}$/.test(raw))return answer({error:"Неверный код"},403);
+    const got=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw)));
+    const ref="615de19f3432aa118e30e4e92c75059aec61e10e55efeb5dedf06e9c599f906d";let diff=0;
+    for(let i=0;i<32;i++)diff|=got[i]^parseInt(ref.slice(i*2,i*2+2),16);
+    if(diff)return answer({error:"Неверный код"},403);
+    return answer({repair:"series-20261220",days:6,through:"2026-12-20"});
+  }
   if(path==="access"&&req.method==="GET")return answer({enabled:!!owner,owner:allowed});
   if(path==="summary"&&req.method==="GET"){
     if(!allowed)return answer({error:"Нет доступа"},403);

@@ -69,7 +69,78 @@
   function nested(parent,text){var p=node("p",text);p.className="mut";parent.appendChild(p);return p}
   function validCount(value){return Number.isSafeInteger(value)&&value>=0?value:0}
   function getAccess(){
-    if(!accessPending)accessPending=api("access").then(function(data){access=data;paint()}).catch(function(){accessPending=null});
+    if(!accessPending)accessPending=api("access").then(function(data){access=data;loadRepair();paint()}).catch(function(){accessPending=null});
+  }
+  // One fixed recovery for the verified owner. Keep its CloudStorage key separate:
+  // do not rewrite lesson snapshots, grant XP, or invent training records.
+  var repairKey="series-repair-20261220", repairUntil=Date.parse("2026-12-21T21:00:00Z");
+  var repair=null, repairBusy=false, repairNote="";
+  function acceptedRepair(raw){
+    try{var r=JSON.parse(raw);return r&&r.repair==="series-20261220"&&r.days===6&&
+      r.anchor==="2026-12-20"?r:null}
+    catch(e){return null}
+  }
+  var originalStreak=window.gStreak;
+  if(typeof originalStreak==="function")window.gStreak=function(){
+    var natural=originalStreak.apply(this,arguments);
+    if(!repair||!access||access.owner!==true)return natural;
+    var a=window.D&&window.D.activityV2||{}, i=a[window.gDate()]?0:-1, added=0;
+    while(added<10000){var day=window.gDate(i);if(day===repair.anchor)return Math.max(natural,repair.days+added);
+      if(day<repair.anchor||!a[day])return natural;added++;i--;}
+    return natural;
+  };
+  function loadRepair(){
+    if(!access||access.owner!==true||!access.enabled||!tg.CloudStorage||typeof tg.CloudStorage.getItem!=="function")return;
+    try{tg.CloudStorage.getItem(repairKey,function(err,raw){
+      var stored=!err&&acceptedRepair(raw);
+      if(!stored)return;
+      repair=stored;
+      if(window.view==="home")window.render();
+    })}catch(e){}
+  }
+  function streakRepairCard(){
+    var x=box("Восстановление личной серии");
+    nested(x,"Одноразовое исправление серии за 20 декабря. Уроки, баллы и общая статистика не меняются.");
+    var code=node("input");code.type="password";code.autocomplete="off";code.autocapitalize="off";
+    code.spellcheck=false;code.maxLength=36;code.placeholder="Код восстановления";code.setAttribute("aria-label","Код восстановления");
+    x.appendChild(code);
+    var status=nested(x,repairNote);status.setAttribute("role","status");
+    var action=btn("Восстановить серию",function(){
+      if(repairBusy||!access.owner||!tg.CloudStorage||Date.now()>repairUntil)return;
+      var entered=code.value.trim();
+      if(!/^[A-Za-z0-9_-]{36}$/.test(entered)){status.textContent="Проверь код восстановления.";return;}
+      repairBusy=true;action.disabled=true;
+      var ac=new AbortController(),timer=setTimeout(function(){ac.abort()},8000);
+      fetch("/api/analytics/repair-series-20261220",{
+        method:"POST",headers:{"X-Telegram-Init-Data":tg.initData,"X-Italiano-Repair-Code":entered},
+        cache:"no-store",credentials:"same-origin",signal:ac.signal
+      }).then(function(res){if(!res.ok)throw Error();return res.json()}).then(function(data){
+        if(data.repair!=="series-20261220"||data.days!==6||data.through!=="2026-12-20")throw Error();
+        return new Promise(function(resolve,reject){
+          var cs=tg.CloudStorage,deadline=setTimeout(function(){reject(Error())},8000);
+          var done=function(ok){clearTimeout(deadline);if(ok)resolve();else reject(Error());};
+          cs.getItem(repairKey,function(err,raw){
+            if(err){done(false);return;}
+            var stored=acceptedRepair(raw);
+            if(stored){repair=stored;done(true);return;}
+            var val=JSON.stringify({repair:data.repair,days:data.days,anchor:data.through});
+            cs.setItem(repairKey,val,function(err,ok){
+              if(err||!ok){done(false);return;}
+              cs.getItem(repairKey,function(err,check){
+                var verified=!err&&acceptedRepair(check);
+                if(!verified){done(false);return;}
+                repair=verified;done(true);
+              });
+            });
+          });
+        });
+      }).then(function(){
+        code.value="";repairNote="Серия восстановлена и сохранена в Telegram.";status.textContent=repairNote;
+      }).catch(function(){
+        repairNote="Серию не удалось восстановить. Проверь код и повтори.";status.textContent=repairNote;
+      }).finally(function(){clearTimeout(timer);repairBusy=false;action.disabled=false;});
+    });
+    action.disabled=repairBusy;x.appendChild(action);return x;
   }
   function paint(){
     if(window.view!=="profile")return;
@@ -78,7 +149,8 @@
     var app=document.getElementById("app");if(!app)return;
     var old=document.getElementById("g-owner-analytics-profile");if(old)old.remove();
     var s=node("div");s.id="g-owner-analytics-profile";
-    if(access.owner){s.appendChild(btn("Аналитика приложения",function(){window.go("ownerAnalytics")}))}
+    if(access.owner){s.appendChild(btn("Аналитика приложения",function(){window.go("ownerAnalytics")}));
+      if(tg.CloudStorage&&Date.now()<=repairUntil)s.appendChild(streakRepairCard());}
     else {
       var card=box("Статистика приложения");
       nested(card,"По желанию можно делиться с создателем общей статистикой: открытия и завершённые тренировки. Создатель видит только итоги, без имён, ответов и слов. Разрешение действует на этом устройстве. Личная статистика работает отдельно.");
@@ -131,5 +203,6 @@
     if(window.view==="ownerAnalytics"&&access&&access.owner){owner();return}
     var result=before.apply(this,arguments);paint();return result;
   };
+  if(tg.CloudStorage)getAccess();
   paint();
 })();
