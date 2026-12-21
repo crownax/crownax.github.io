@@ -563,44 +563,113 @@ function fromLocal(){
   }catch(e){}
 }
 
+/* Local, account-bound activity recovery; not an authority for learner identity. */
+var gDayRecoveryPrefix="italiano-activity-recovery:v1:",gDayLoadSeq=0,gDayCloudSaveSeq=0;
+var gDayAccount=null,gDayState=null,gDayReadyAccount=null;
+function gDayAccountId(){
+  try{
+    if(!CS||!tg||!tg.initData)return null;
+    var id=tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.id;
+    var raw=JSON.parse(new URLSearchParams(tg.initData).get("user")||"null");
+    if(!raw||!Number.isSafeInteger(id)||id<=0||raw.id!==id)return null;
+    return String(id);
+  }catch(e){return null}
+}
+function gDayValidCount(n){return Number.isSafeInteger(n)&&n>0&&n<=10000}
+function gDayRead(account){
+  var out=Object.create(null),j;
+  if(!account||account!==gDayAccountId())return out;
+  try{
+    var raw=localStorage.getItem(gDayRecoveryPrefix+account);
+    if(!raw||raw.length>4096)return out;
+    j=JSON.parse(raw);
+  }catch(e){return out}
+  if(!j||j.v!==1||j.u!==account||!j.days||typeof j.days!=="object"||Array.isArray(j.days))return out;
+  for(var i=0;i<31;i++){
+    var k=gDate(-i),n=j.days[k];
+    if(Object.prototype.hasOwnProperty.call(j.days,k)&&gDayValidCount(n))out[k]=n;
+  }
+  return out;
+}
+function gDayRemember(day,count){
+  var id=gDayAccountId();
+  if(!id||id!==gDayReadyAccount||day!==gDate())return;
+  var days=gDayRead(id),previous=days[day]||0;
+  // Without a verified snapshot, remember only the completion that just happened.
+  // Never copy the legacy anonymous counter into the account journal.
+  var next=id===gDayAccount&&gDayState===D&&gDayValidCount(count)?count:Math.min(previous+1,10000);
+  if(next<=previous)return;
+  days[day]=next;
+  try{localStorage.setItem(gDayRecoveryPrefix+id,JSON.stringify({v:1,u:id,days:days}))}catch(e){}
+}
+function gDayRecover(state,account){
+  var days=gDayRead(account),keys=Object.keys(days),changed=false;
+  if(!keys.length)return;
+  var activity=state.activityV2;
+  if(!activity||typeof activity!=="object"||Array.isArray(activity))activity={};
+  keys.forEach(function(k){
+    var old=activity[k];
+    if(!Number.isSafeInteger(old)||old<days[k]){activity[k]=days[k];changed=true;}
+  });
+  if(changed){
+    state.activityV2=activity;
+    state.streak=gStreak();
+    state.bestStreakV2=Math.max(Number.isSafeInteger(state.bestStreakV2)?state.bestStreakV2:0,state.streak);
+  }
+}
+
 function save(){
   var j=JSON.stringify(D);
   try{localStorage.setItem(KEY,j)}catch(e){}
   if(!CS)return;
+  var cloud=CS,account=gDayAccountId(),seq=++gDayCloudSaveSeq;
   var parts=[],i;
   for(i=0;i<j.length;i+=1200)parts.push(j.slice(i,i+1200));
   var o={n:String(parts.length)};
   parts.forEach(function(x,k){o["d"+k]=x});
   try{
-    CS.setItems(o,function(){
+    cloud.setItems(o,function(err,ok){
+      if(err||ok===false||seq!==gDayCloudSaveSeq||CS!==cloud||gDayAccountId()!==account)return;
       var old=[];
       for(var k=parts.length;k<parts.length+40;k++)old.push("d"+k);
-      CS.removeItems(old);
+      cloud.removeItems(old);
     });
   }catch(e){}
 }
 
 function load(cb){
+  var seq=++gDayLoadSeq,cloud=CS,account=gDayAccountId(),done=false,fetching=false;
+  gDayAccount=null;gDayState=null;gDayReadyAccount=null;
+  function active(){return seq===gDayLoadSeq&&cloud===CS&&account===gDayAccountId();}
+  function finish(){if(!done&&active()){done=true;gDayReadyAccount=account;cb();}}
   fromLocal();
-  if(!CS){cb();return}
+  if(!cloud){finish();return}
   try{
-    CS.getItem("n",function(err,v){
-      var n=parseInt(v,10);
-      if(err||!n){cb();return}
+    cloud.getItem("n",function(err,v){
+      if(done||fetching||!active())return;
+      var n=Number(v);
+      if(err||!Number.isSafeInteger(n)||n<1||n>1024){finish();return}
       var ks=[];
       for(var k=0;k<n;k++)ks.push("d"+k);
-      CS.getItems(ks,function(e2,r){
-        try{
-          if(!e2){
-            var j=ks.map(function(k){return r[k]||""}).join("");
-            var p=normalizeData(JSON.parse(j));
-            if(p)D=p;
-          }
-        }catch(e){}
-        cb();
-      });
+      fetching=true;
+      try{
+        cloud.getItems(ks,function(e2,r){
+          if(done||!active())return;
+          try{
+            if(!e2){
+              var j=ks.map(function(k){return r[k]||""}).join("");
+              var p=normalizeData(JSON.parse(j));
+              if(p){
+                D=p;
+                if(account){gDayAccount=account;gDayState=p;gDayRecover(p,account);}
+              }
+            }
+          }catch(e){}
+          finish();
+        });
+      }catch(e){finish();}
     });
-  }catch(e){cb()}
+  }catch(e){finish();}
 }
 
 function esc(t){
@@ -2057,7 +2126,7 @@ function importAll(){
 function gDate(offset){var d=new Date();d.setDate(d.getDate()+(offset||0));return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function gActivity(){if(!D.activityV2||typeof D.activityV2!=="object")D.activityV2={};return D.activityV2}
 function gStreak(){var a=gActivity(),n=0,i=a[gDate()]?0:-1;while(a[gDate(i)]&&n<10000){n++;i--}return n}
-function gComplete(){var a=gActivity(),k=gDate();a[k]=(a[k]||0)+1;D.streak=gStreak();D.bestStreakV2=Math.max(D.bestStreakV2||0,D.streak);save()}
+function gComplete(){var a=gActivity(),k=gDate();a[k]=(a[k]||0)+1;gDayRemember(k,a[k]);D.streak=gStreak();D.bestStreakV2=Math.max(D.bestStreakV2||0,D.streak);save()}
 addXP=function(pts,reason){D.xp=(D.xp||0)+pts;save();if(reason)toast("+"+pts+" XP · "+reason)};
 var gAnswer=answer;answer=function(ok){if(!S||!S.flip||!S.q.length)return;var pending=S.q.length;gAnswer(ok);if(pending&&S.q.length===0){gComplete();gMicio("Bravissimo! Упражнение завершено");render()}};
 var gNext=nxt;nxt=function(){var pending=P&&P.i<P.q.length;if(!pending||P.res===null)return;gNext();if(P.i===P.q.length){gComplete();gMicio("Ottimo! Ещё один шаг к цели");render()}};
