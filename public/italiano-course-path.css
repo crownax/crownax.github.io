@@ -1,0 +1,19 @@
+/* Guided lesson path; reuses the site's Giardino palette and font. */
+.g-course-path{margin:12px 0;padding:16px;display:grid;gap:12px}
+.g-course-path h2{margin:0;color:var(--fg)}
+.g-course-path-kicker,.g-course-path-bridge small{font-size:.72rem;letter-spacing:.11em;font-weight:700;color:var(--fg);opacity:.8}
+.g-course-path ol{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.g-course-path li{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:center;gap:10px;padding:8px 8px;border-left:3px solid transparent;border-radius:12px}
+.g-course-path li[aria-current="step"]{background:rgba(121,160,137,.16);border-left-color:#668571}
+.g-course-path li>span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:1px solid rgba(112,139,123,.54);font-weight:700;color:var(--fg)}
+.g-course-path li div{display:grid;gap:2px;min-width:0}
+.g-course-path li small,.g-course-path-bridge span{font-size:.86rem;line-height:1.35;color:var(--fg);opacity:.8}
+.g-course-path-actions{display:grid;gap:5px}
+.g-course-path-actions button{width:100%;min-height:44px}
+.g-course-path-bridge{display:grid;gap:4px;text-align:left;margin:16px 0 10px;padding:12px;border:1px solid rgba(112,139,123,.5);border-radius:16px;background:rgba(121,160,137,.12)}
+.g-course-path-bridge div{display:grid;gap:4px}
+.g-course-path-bridge b{font-size:1.1rem;overflow-wrap:anywhere}
+.g-practice-result .g-course-path-bridge button{min-height:44px}
+.g-lesson-training>summary{font-weight:700;min-height:34px;padding:4px 0}
+.g-lesson-training[open]>.g-lesson-cards{margin-top:8px}
+.g-path-scene-words{margin:10px 0}

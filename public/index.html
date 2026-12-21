@@ -468,6 +468,7 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 <script src="/italiano-dialogue-v4-561331e118.js"></script>
 <script src="/italiano-dialogue-v4-6df8961022.js"></script>
 <script src="/italiano-dialogue-v4-ccdf5f237a.js"></script>
+<link rel="stylesheet" href="/italiano-course-path.css">
 <script>
 var KEY="ital-course-3m-v1";
 var DAY=86400000;
@@ -1584,7 +1585,8 @@ function render(){
   if(view==="lesson"){
     var l=L(),ready=gReady(),hasWords=!!l.words.length;
     var h='<button class="l" onclick="go(\'course\')">← Все уроки</button><h1 id="g-lesson-title" tabindex="-1">'+esc(l.name)+'</h1>';
-    h+='<section id="g-lesson-training" class="glass g-lesson-training" aria-labelledby="g-lesson-training-title"'+(ready?'':' aria-describedby="g-lesson-lock-note"')+'><h2 id="g-lesson-training-title">Тренировка</h2>';
+    h+=gCoursePathLesson(l,ready);
+    h+='<details id="g-lesson-training" class="glass g-lesson-training"'+(ready?'':' aria-describedby="g-lesson-lock-note"')+'><summary id="g-lesson-training-title">Другие тренировки</summary>';
     var dis=ready&&hasWords?'':' disabled',locked=ready?'':' disabled';
     h+='<button class="p g-lesson-cards" onclick="gSpiralCards()"'+dis+'>'+gSticker("cards")+' Карточки · новые и знакомые слова</button>';
     h+='<div class="grid2"><button onclick="gSpiralTest()"'+dis+'>'+gSticker("test")+' Тест · по теме урока</button>';
@@ -1594,7 +1596,7 @@ function render(){
     h+='</div>';
     if(!ready)h+='<div class="g-lesson-lock"><p id="g-lesson-lock-note" class="mut">'+(hasWords?'Сначала познакомься со словами. После этого упражнения откроются.':'Добавь слова ниже, чтобы открыть упражнения.')+'</p>'+(hasWords?gLessonPace(l):'')+'</div>';
     h+='<div class="seg" style="margin:10px 0"><button class="'+(mode==="it"?"on":"")+'" onclick="setMode(\'it\')">Итал. → рус.</button><button class="'+(mode==="ru"?"on":"")+'" onclick="setMode(\'ru\')">Рус. → итал.</button><button class="'+(mode==="mix"?"on":"")+'" onclick="setMode(\'mix\')">Вперемешку</button></div>';
-    h+='<label class="mut g-lesson-hard"><input type="checkbox" style="width:auto;margin:0" '+(hard?'checked':'')+' onchange="hard=this.checked">Сложный режим в тесте (ввод с клавиатуры)</label></section><div id="g-lesson-extras"></div>';
+    h+='<label class="mut g-lesson-hard"><input type="checkbox" style="width:auto;margin:0" '+(hard?'checked':'')+' onchange="hard=this.checked">Сложный режим в тесте (ввод с клавиатуры)</label></details><div id="g-lesson-extras"></div>';
 
     if(l.rule){
       h+='<details class="glass-sm" open style="margin-bottom:14px"><summary>'+gSticker("bulb")+' Правило и шпаргалка к уроку</summary><div class="rule-box" style="padding:8px 0 0;margin:0">'+esc(l.rule)+'</div></details>';
@@ -2942,10 +2944,12 @@ function gPracticeResult(p){
   var back=gResultReturn(p),banner=p.retry?"Работа над ошибками":"Тренировка завершена";
   var captions=p.t==="study"&&!p.retry?"Знаю с первого прохода":p.retry?"Верно в повторе":"Верно с первой попытки";
   var canPractice=p.t==="study"&&!p.retry&&back==="lesson"&&(D.lessons.find(function(l){return l.id===p.lessonId}).sents||[]).length;
+  var bridge=gCoursePathResult(p,back);
   return '<section class="glass g-result" aria-label="Результат тренировки"><div class="mut">'+esc(gPracticeKinds[gPracticeType(p)])+'</div><h1>'+banner+'</h1>'+
     '<strong class="g-result-percent">'+gPracticePct(ok,n)+'%</strong><p>'+captions+': <b>'+ok+' из '+n+'</b></p>'+
     (p.retry&&p.original?'<p class="mut">Первый проход: '+gPracticePct(p.original.ok,p.original.n)+'% ('+p.original.ok+' из '+p.original.n+').</p>':'')+
     (wrong?'<button class="p" onclick="gRepeatMistakes()">Повторить ошибки ('+wrong+')</button>':'<p class="mut">'+(p.retry?"Ошибки этого повтора исправлены.":"В этой тренировке ошибок нет.")+'</p>')+
+    bridge+
     (canPractice?'<button onclick="gSpiralPhrases()">Закрепить фразами</button>':'')+
     '<button onclick="gLeaveResult()">'+(back==="lesson"?"К уроку":back==="errors"?"К моим ошибкам":"На главную")+'</button></section>';
 }
@@ -3785,7 +3789,7 @@ function gSceneInstallBank(r){
 }
 function gSceneTranslation(r,tr){
   if(!tr)return "";
-  return gSceneBtn(r.cueTranslated?"Скрыть перевод":"Перевод","translateCue","g-sc-help g-sc-tr-button",'data-action="scene-cue-translation" aria-controls="g-sc-cue-ru" aria-expanded="'+r.cueTranslated+'"')+
+  return gSceneBtn(r.cueTranslated?"Скрыть перевод":"Показать перевод","translateCue","g-sc-help g-sc-tr-button",'data-action="scene-cue-translation" aria-controls="g-sc-cue-ru" aria-expanded="'+r.cueTranslated+'"')+
     '<p id="g-sc-cue-ru" class="mut g-sc-cue-translation" lang="ru"'+(r.cueTranslated?"":" hidden")+'>'+esc(tr)+'</p>';
 }
 function gSceneContinue(r){
@@ -3793,7 +3797,7 @@ function gSceneContinue(r){
   clearTimeout(gSceneAutoTimer);gAudioStop();gSceneNarrationStop();gSceneDragCancelPress();
   var prev=gSceneTurn(r);
   r.history.push({q:prev.cue,a:r.checked==="model"?prev.answer:r.last});
-  r.narrationPlaying=false;r.introLocked=false;r.turn++;r.followUsed=true;r.cueTranslated=false;
+  r.narrationPlaying=false;r.introLocked=false;r.turn++;r.followUsed=true;
   gSceneInstallBank(r);gSceneResetTurn(r);gScenePaint(true);
   var now=gSceneTurn(r);gSceneReplay(now.cue,false,now.voiceRole||"turn"+r.turn);
 }
@@ -3855,12 +3859,12 @@ function gSceneNarrationPlay(r,lock){
   }catch(e){gSceneNarrationStop();r.narrationPlaying=false;r.introLocked=false;return false;}
   return true;
 }
-function gScenePick(id,wordRun){
+function gScenePick(id,wordRun,origin){
   var cards=gSceneBook(id),l=D.lessons.find(function(v){return v.id===id;});
   if(!l||!Array.isArray(cards)||!cards.length)return;
   gCancelAutoAdvance();clearTimeout(gSceneAutoTimer);gAudioStop();
   gSceneNarrationStop();gLessonSceneRun=null;
-  gScenePicker={id:id,cards:cards,selected:[],draftsVisible:false,used:new Set(),wordRun:wordRun||null,stage:Number(l.m)||1,independent:0};
+  gScenePicker={id:id,cards:cards,selected:[],draftsVisible:false,used:new Set(),wordRun:wordRun||null,origin:origin||null,stage:Number(l.m)||1,independent:0};
   cur=id;view="scenePicker";
   gSceneItWarm(id,cards);gScenePaintPicker(true);
 }
@@ -3874,7 +3878,7 @@ function gScenePaintPicker(focus){
   beforeIntroRenderNavHide();
   var lesson=L(),slots=gSceneSlots(r),count=slots.length,drafts=r.cards.filter(function(s,i){return !gScenePlan(r.id,i,s).full;}).length,max=Math.min(2,count);
   var title=count?(r.draftsVisible&&drafts===r.cards.length?"Черновые упражнения":"Ситуации урока"):"Диалоги урока";
-  var h='<main class="g-sc-studio g-sc-picker"><header class="g-sc-head">'+gSceneBtn(r.wordRun?"← К итогам":"← К уроку","back","l")+'<span>ПРАКТИКА</span></header>';
+  var h='<main class="g-sc-studio g-sc-picker"><header class="g-sc-head">'+gSceneBtn(r.origin||r.wordRun?"← К итогам":"← К уроку","back","l")+'<span>ПРАКТИКА</span></header>';
   h+='<div class="g-sc-eyebrow">'+esc(lesson?lesson.name:"Ситуации урока")+'</div><h1 tabindex="-1">'+esc(title)+'</h1>';
   h+='<p id="g-sc-picker-help" class="g-sc-picker-intro">'+(count?"Выбери одну или две ситуации.":"В этом уроке полноценные диалоги ещё не готовы.")+'</p>';
   if(drafts){h+='<div class="g-sc-context"><small>Черновые упражнения: короткие ответы, словарь ещё не проверен.</small> '+gSceneBtn(r.draftsVisible?"Скрыть черновые упражнения":"Открыть черновые упражнения","drafts","g-sc-help",'aria-expanded="'+r.draftsVisible+'"')+'</div>';}
@@ -3897,7 +3901,7 @@ function gSceneStart(id,wordRun,indices,gesture){
   var chosen=Array.isArray(indices)?Array.from(new Set(indices.filter(function(i){return Number.isInteger(i)&&i>=0&&i<p.cards.length&&gSceneSlots(p).includes(i);}))).slice(0,2):gSceneDistinctPair(p);
   if(!chosen.length)return;
   gCancelAutoAdvance();clearTimeout(gSceneAutoTimer);gAudioStop();
-  gLessonSceneRun={id:id,cards:chosen.map(function(i){return p.cards[i];}),indices:chosen,index:0,advanced:p.stage>=3,stage:p.stage,wordRun:p.wordRun,entries:[],independent:p.independent};
+  gLessonSceneRun={id:id,cards:chosen.map(function(i){return p.cards[i];}),indices:chosen,index:0,advanced:p.stage>=3,stage:p.stage,wordRun:p.wordRun,origin:p.origin,entries:[],independent:p.independent};
   cur=id;view="sceneStudio";gSceneOpenCard(gesture===true);window.scrollTo(0,0);
 }
 function gSceneOpenCard(gesture){
@@ -3908,6 +3912,7 @@ function gSceneOpenCard(gesture){
   gSceneInstallBank(r);
   r.choices=[];r.cardIndependent=true;r.followUsed=false;r.skipFollow=false;r.cueTranslated=false;r.introLocked=false;r.narrationPlaying=false;
   r.guided=r.stage===1&&r.index===0&&r.independent===0;
+  r.wordsHelp=null;r.wordsHelpOpen=false;
   if(r.guided&&Array.isArray(sc.choices)){
     var accepted=new Set([sc.answer].concat(sc.variants||[]).map(gSceneClean)),seen=new Set();
     var stock=sc.choices.filter(function(w){var k=gSceneClean(w);if(typeof w!=="string"||!k||accepted.has(k)||seen.has(k))return false;seen.add(k);return true;}).slice(0,3);
@@ -3926,6 +3931,7 @@ function gSceneResetTurn(r){
   r.picked=[];r.selected=-1;r.draft="";r.checked=null;r.last="";r.hint=false;r.modelShown=false;r.assisted=false;
   r.mode=!r.turn&&r.choices.length?"choice":(r.guided||r.turn&&r.stage===1)&&r.bank.length>0?"tiles":"free";
   r.shot=r.turn?"follow":"establish";
+  if(r.cueTranslated&&gSceneText(gSceneTurn(r).cueRu))r.assisted=true;
 }
 function gSceneOutcome(s){return gSceneText(s.outcome)||gSceneText(s.consequence);}
 function gSceneHasEnding(s){return !!(gSceneOutcome(s)||gSceneText(s.closingIt)||gSceneText(s.closingRu));}
@@ -3967,12 +3973,13 @@ function gScenePaint(focusTitle){
     }).join("")+'</details>';
   }
   if(turn.cue)h+=gSceneBubble(turn.speakerRu||(classPilot?(r.turn?"ОДНОКЛАССНИЦА":"УЧИТЕЛЬ"):"СОБЕСЕДНИК"),turn.cue,"",r.turn?"soundNext":"soundCue",gSceneTranslation(r,gSceneText(turn.cueRu)));
+  if(r.isFullDialogue&&r.checked===null)h+=gCoursePathSceneWords(r);
   h+='<section class="glass g-sc-response"><div class="g-sc-eyebrow">'+(r.isFullDialogue?"ДИАЛОГ":r.dialogue.length>1?"КОРОТКИЙ ДИАЛОГ":"КОРОТКАЯ ПРАКТИКА")+' · РЕПЛИКА '+(r.turn+1)+' ИЗ '+r.dialogue.length+'</div><p class="g-sc-prompt">'+esc(turn.prompt)+'</p>';
   if(r.checked===null){
     if(r.mode==="choice"){
       h+='<p class="mut">Выбери реплику или напиши свой вариант.</p><div class="g-sc-bank">'+r.choices.map(function(w,i){return gSceneBtn(w,"choice:"+i,"g-sc-tile",'lang="it" data-haptic="verdict"');}).join("")+'</div>'+gSceneBtn("Ввести самостоятельно","type","g-sc-help");
     }else if(r.mode==="tiles"){
-      h+='<p class="mut">Собери реплику. Чтобы переставить слово, зажми его и перетащи.</p><span id="g-sc-order-help" class="g-sc-visually-hidden">С клавиатуры: Alt и стрелка перемещают слово, Delete убирает его.</span><div class="g-sc-chosen" aria-label="Собранный ответ">'+(r.picked.length?r.picked.map(function(b,i){return gSceneBtn(r.bank[b].w,"sel:"+i,"g-sc-tile",'lang="it" draggable="false" aria-describedby="g-sc-order-help" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Delete" data-pos="'+i+'" aria-pressed="'+(i===r.selected)+'"');}).join(""):'<small class="mut">Твоя реплика появится здесь</small>')+'</div>';
+      h+='<p class="mut">Собери реплику. Перетащи слово, чтобы изменить порядок.</p><span id="g-sc-order-help" class="g-sc-visually-hidden">С клавиатуры: Alt и стрелка перемещают слово, Delete убирает его.</span><div class="g-sc-chosen" aria-label="Собранный ответ">'+(r.picked.length?r.picked.map(function(b,i){return gSceneBtn(r.bank[b].w,"sel:"+i,"g-sc-tile",'lang="it" draggable="false" aria-describedby="g-sc-order-help" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Delete" data-pos="'+i+'" aria-pressed="'+(i===r.selected)+'"');}).join(""):'<small class="mut">Твоя реплика появится здесь</small>')+'</div>';
       if(r.selected>=0)h+='<div class="g-sc-edit">'+gSceneBtn("Убрать слово","remove")+'</div>';
       h+='<div class="g-sc-bank">'+r.bank.map(function(o,j){return gSceneBtn(o.w,"add:"+j,"g-sc-tile",'lang="it" '+(r.picked.indexOf(j)>=0?"disabled":""));}).join("")+'</div>';
       h+=gSceneBtn("Ввести самостоятельно","type","g-sc-help")+gSceneBtn("Проверить","check","p g-sc-main",!r.picked.length?"disabled":"");
@@ -4058,11 +4065,13 @@ function gSceneNext(){
   if(++r.index<r.cards.length){gSceneOpenCard();return}
   var html='<main class="g-sc-studio glass g-sc-end"><div class="g-sc-eyebrow">ПРАКТИКА В КОНТЕКСТЕ</div><h1 tabindex="-1">'+(r.cards.length===1?"Сцена пройдена":"Сцены пройдены")+'</h1>'+r.cards.map(function(s,i){
     var e=r.entries[i];return '<div class="g-sc-result"><b>'+esc(s.title)+'</b><span>'+esc(e.verdict)+(" · "+e.turnCount+(e.turnCount===1?" ответ":" ответа"))+'</span>'+(e.outcome?'<p class="g-sc-outcome">'+esc(e.outcome)+'</p>':'')+'</div>';
-  }).join("")+'<p class="mut">Это практика в контексте, а не оценка уровня языка.</p>'+gSceneBtn("Выбрать ещё сцены","all","p g-sc-main")+gSceneBtn(r.wordRun?"К итогам карточек":"К уроку","back","g-sc-main")+'</main>';
+  }).join("")+'<p class="mut">Это практика в контексте, а не оценка уровня языка.</p>'+gSceneBtn("Выбрать ещё сцены","all","p g-sc-main")+gSceneBtn(r.origin||r.wordRun?"К итогам тренировки":"К уроку","back","g-sc-main")+'</main>';
   view="sceneSummary";app.innerHTML=html;var title=app.querySelector("h1");if(title)title.focus({preventScroll:true});window.scrollTo(0,0);
 }
 function gSceneClose(){
   var p=gScenePicker;clearTimeout(gSceneAutoTimer);gCancelAutoAdvance();gAudioStop();gSceneNarrationStop();gSceneDragCancelPress();gLessonSceneRun=null;gScenePicker=null;
+  var origin=p&&p.origin;
+  if(origin&&gCoursePathPractice(origin.view)===origin.run){view=origin.view;render();window.scrollTo(0,0);var title=app.querySelector(".g-result h1");if(title){title.tabIndex=-1;title.focus({preventScroll:true});}return;}
   if(p&&p.wordRun&&p.wordRun===S){view="study";render();window.scrollTo(0,0)}else go("lesson");
 }
 function gSceneShift(r,i,j){
@@ -4107,7 +4116,7 @@ app.addEventListener("click",function(e){
   if(a==="intro"&&!r.turn){if(gSceneNarrationPlay(r,false))gScenePaint(false);return;}
   if(r.introLocked)return;
   if(a==="translateCue"&&gSceneText(gSceneTurn(r).cueRu)){
-    r.cueTranslated=!r.cueTranslated;gScenePaint(false);var tr=app.querySelector('[data-gsc="translateCue"]');if(tr)tr.focus({preventScroll:true});return;
+    r.cueTranslated=!r.cueTranslated;if(r.cueTranslated){r.assisted=true;r.cardIndependent=false;}gScenePaint(false);var tr=app.querySelector('[data-gsc="translateCue"]');if(tr)tr.focus({preventScroll:true});return;
   }
   if(a==="soundCue"){if(r.narrationPlaying){gSceneNarrationStop();r.narrationPlaying=false;gScenePaint(false);}gSceneReplay(r.model.cue,true,"cue");return}
   if(a==="soundNext"&&r.turn){var turn=gSceneTurn(r);gSceneReplay(turn.cue,true,turn.voiceRole||"turn"+r.turn);return}
@@ -4190,8 +4199,9 @@ window.addEventListener("pointermove",function(e){
   var p=gScenePress;if(!p||p.id!==e.pointerId)return;
   if(!p.active&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>10){
     clearTimeout(p.timer);
-    if(p.type==="mouse")gSceneDragStart(p);
-    else{gSceneSuppress=Date.now()+320;gSceneDragCancelPress();return;}
+    // The chosen tiles already opt out of native scrolling; a deliberate
+    // finger or pen movement can start dragging without a mandatory long press.
+    gSceneDragStart(p);
   }
   if(p.active){if(e.cancelable)e.preventDefault();gSceneDragMove(p,e.clientX,e.clientY);}
 },true);
@@ -4219,23 +4229,88 @@ app.addEventListener("keydown",function(e){
     e.preventDefault();r.picked.splice(from,1);r.selected=Math.min(from,r.picked.length-1);gScenePaint(false);if(r.selected>=0)focus(r.selected);
   }
 });
-function gSceneEntry(box,ref,id){
-  if(!box||box.querySelector('[data-gsc="enter"]'))return;
-  var b=document.createElement("button");b.type="button";b.dataset.gsc="enter";b.className="g-sc-entry";var cards=gSceneBook(id),count=cards.filter(function(s,i){return gScenePlan(id,i,s).full;}).length;b.textContent=count?"Сцены · диалоги ("+count+")":"Сцены · черновые упражнения";
-  if(ref)ref.after(b);else box.appendChild(b);
+/* Presentation-only route. Existing XP, lesson gating and answer logic are unchanged. */
+function gCoursePathPlans(id){
+  var cards=gSceneBook(id);
+  if(!Array.isArray(cards))return [];
+  return cards.map(function(s,i){return {i:i,plan:gScenePlan(id,i,s)};}).filter(function(d){return d.plan.full;});
 }
+function gCoursePathButton(action,text,look){
+  return '<button type="button" class="'+(look||'')+'" data-gpath="'+action+'">'+esc(text)+'</button>';
+}
+function gCoursePathLesson(l,ready){
+  var count=l.words.length,plans=gCoursePathPlans(l.id),any=plans.length>0;
+  var practiced=!!(D.completed&&D.completed[l.id]),active=!ready?1:!practiced||!any?2:3;
+  function step(n,label,summary){
+    return '<li'+(n===active?' aria-current="step"':'')+'><span aria-hidden="true">'+n+'</span><div><b>'+label+'</b><small>'+summary+'</small></div></li>';
+  }
+  var primary=active===1?gCoursePathButton("words",l.words.some(gKnown)?"Продолжить знакомство":"Познакомиться со словами","p"):
+    active===2?gCoursePathButton("recall","Пройти карточки","p"):gCoursePathButton("dialogue","Начать диалог","p");
+  var second='';
+  if(any&&active!==3)second=gCoursePathButton("choose","К ситуациям со словарём","l");
+  if(any&&active===3)second=gCoursePathButton("choose","Все ситуации · "+plans.length,"l");
+  if(ready&&any&&active===3)second+=gCoursePathButton("recall","Повторить карточки","l");
+  return '<section class="glass g-course-path" aria-labelledby="g-course-path-title"><div class="g-course-path-kicker">ПЛАН УРОКА</div><h2 id="g-course-path-title">От слов к разговору</h2>'+
+    '<ol>'+step(1,"Слова",ready?"Знакомство пройдено":count?"Послушай и посмотри перевод":"В этом уроке нет слов")+
+    step(2,"Карточки",practiced?"Упражнение уже пройдено":"Вспомни значение без подсказки")+
+    (any?step(3,"Ситуация","Примени слова в диалоге"):'')+'</ol>'+
+    '<div class="g-course-path-actions">'+(count?primary:'')+second+'</div></section>';
+}
+function gCoursePathPractice(surface){
+  if(surface==="study"&&S&&Array.isArray(S.q)&&S.q.length===0)return S;
+  if(surface==="game"&&P&&Array.isArray(P.q)&&P.i>=P.q.length)return P;
+  return null;
+}
+function gCoursePathResult(p,back){
+  if(!p||p.retry||p.topicReview||p.isGlobal||back!=="lesson")return "";
+  var list=gCoursePathPlans(p.lessonId);
+  if(!list.length)return "";
+  return '<aside class="g-course-path-bridge"><div><small>СЛЕДУЮЩИЙ ШАГ</small><b>'+esc(list[0].plan.model.title)+'</b><span>Короткий диалог по теме этого урока.</span></div>'+
+    gCoursePathButton("dialogue","Применить в диалоге",p.err&&p.err.length?"":"p")+gCoursePathButton("choose","Выбрать другую ситуацию","l")+'</aside>';
+}
+function gCoursePathSceneWords(r){
+  if(typeof window.gScenePreparedVocabulary!=="function")return "";
+  if(!r.wordsHelp){
+    var v=window.gScenePreparedVocabulary(r.model,r.dialogue,r.id);
+    // Reuse the already validated glossary, never add or infer vocabulary here.
+    var seen=new Set(),words=v.fresh.concat(v.review).filter(function(row){
+      var k=row.it+"|"+row.ru;if(seen.has(k))return false;seen.add(k);return true;
+    });
+    r.wordsHelp=words;
+  }
+  if(!r.wordsHelp.length)return "";
+  return '<details class="g-sc-context g-path-scene-words" data-gpath-help'+(r.wordsHelpOpen?' open':'')+'><summary>Слова этой сцены</summary><ul class="g-sv-list">'+
+  r.wordsHelp.map(function(w){return '<li><b lang="it">'+esc(w.it)+'</b><span>'+esc(w.ru)+'</span></li>';}).join("")+'</ul></details>';
+}
+app.addEventListener("toggle",function(e){
+  var r=gLessonSceneRun;
+  if(view!=="sceneStudio"||!r||!e.target.matches||!e.target.matches("[data-gpath-help]")||!e.target.isConnected)return;
+  r.wordsHelpOpen=e.target.open;
+  if(e.target.open){r.assisted=true;r.cardIndependent=false;}
+},true);
+app.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-gpath]");if(!b||b.disabled)return;
+  var action=b.dataset.gpath,l=view==="lesson"?L():null;
+  if(l&&action==="words"){gIntro();return;}
+  if(l&&action==="recall"){gSpiralCards();return;}
+  if(action!=="dialogue"&&action!=="choose")return;
+  var origin=null,id=l&&l.id;
+  if(!l){
+    var run=gCoursePathPractice(view);
+    if(!run||gResultReturn(run)!=="lesson"||run.retry||run.topicReview||run.isGlobal)return;
+    id=run.lessonId;origin={view:view,run:run};
+  }
+  var plans=gCoursePathPlans(id);if(!plans.length)return;
+  if(e.isTrusted)gSceneItPrime(id);
+  var wordRun=origin&&origin.view==="study"?origin.run:null;
+  gScenePick(id,wordRun,origin);
+  if(action==="dialogue")gSceneStart(id,wordRun,[plans[0].i],e.isTrusted);
+});
 var gScenePrevRender=render;render=function(){
   if(view==="scenePicker"&&gScenePicker){gScenePaintPicker(false);return;}
   if(view==="sceneStudio"&&gLessonSceneRun){gScenePaint();return}
   if(view==="sceneSummary"&&gLessonSceneRun)return;
   gScenePrevRender();
-  if(view==="lesson"&&L()&&gSceneBook(L().id)){
-    var box=document.getElementById("g-lesson-training");gSceneEntry(box,box&&box.querySelector(".g-lesson-cards"),L().id);
-  }
-  if(view==="study"&&S&&S.topicLesson&&!S.isGlobal&&!S.retry&&!S.q.length&&gSceneBook(S.lessonId)){
-    var end=app.querySelector(".g-result"),first=end&&end.querySelector("button");
-    if(end&&first){var q=document.createElement("div");first.before(q);gSceneEntry(q,null,S.lessonId);}
-  }
 };
 
 
