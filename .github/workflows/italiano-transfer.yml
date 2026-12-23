@@ -1,0 +1,60 @@
+name: Italiano verified bundle transfer
+on:
+  push:
+    branches:
+      - italiano-transfer-20261223
+    paths:
+      - .github/workflows/italiano-transfer.yml
+permissions:
+  contents: write
+jobs:
+  transfer:
+    if: github.repository == 'crownax/crownax.github.io' && github.ref == 'refs/heads/italiano-transfer-20261223'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify draft release assets and import exact pretested commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=f2635371aa1d72d21a31cba8c486d67c977f0f64
+          first=f90ad9014d7ab235d88725837299473b278571d2
+          final=b91d0a02d637bca6713214ed5801c1de3c35f070
+          tree=3eefe1d98a8cf324984741910db1b817445c32f8
+          cd "$(mktemp -d)"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          python - <<'PY'
+          import json
+          r=json.load(open('releases.json'))
+          candidates=[x for x in r if x['draft'] and x['name']=='Italiano temporary verified transfer b91d0a' and {'Italiano-release.bundle','Italiano-feedback-final.bundle'} <= {a['name'] for a in x['assets']}]
+          assert len(candidates)==1, 'Expected exactly one matching draft with both assets'
+          a={x['name']:x for x in candidates[0]['assets']}
+          with open('asset-ids.tsv','w') as f:
+              for n,s in [('Italiano-release.bundle',45928121),('Italiano-feedback-final.bundle',120119)]:
+                  assert a[n]['size']==s and a[n]['state']=='uploaded'
+                  f.write(f"{a[n]['id']}\t{n}\n")
+          PY
+          while IFS=$'\t' read -r id name; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$id" -H 'Accept: application/octet-stream' > "$name"
+          done < asset-ids.tsv
+          echo '6dcbba27ea1070b363ef495c95fb1631f7ddfa639ae371b64ed217570b2be460  Italiano-release.bundle' | sha256sum -c -
+          echo '98f921276ba8578c0203941173e0296960e8a48e450dadb35e44481b0ca55df3  Italiano-feedback-final.bundle' | sha256sum -c -
+          git clone --no-tags --single-branch --branch main "https://github.com/$GITHUB_REPOSITORY.git" repo
+          cd repo
+          test "$(git rev-parse HEAD)" = "$base"
+          git bundle verify ../Italiano-release.bundle
+          git fetch ../Italiano-release.bundle HEAD:refs/heads/italiano-candidate
+          test "$(git rev-parse italiano-candidate)" = "$first"
+          git bundle verify ../Italiano-feedback-final.bundle
+          git fetch ../Italiano-feedback-final.bundle HEAD:refs/heads/italiano-final
+          test "$(git rev-parse italiano-final)" = "$final"
+          test "$(git rev-parse italiano-final^)" = "$first"
+          test "$(git rev-parse italiano-final^^)" = "$base"
+          test "$(git rev-parse 'italiano-final^{tree}')" = "$tree"
+          test "$(git diff --name-only "$base" "$final" | grep -vc '^public/' || true)" = 0
+          test -z "$(git diff --name-only "$base" "$final" -- worker.js wrangler.jsonc '*.sql')"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push "https://github.com/$GITHUB_REPOSITORY.git" "$final:refs/heads/italiano-ready-b91d0a"
+          test "$(git ls-remote origin refs/heads/italiano-ready-b91d0a | cut -f1)" = "$final"
+          echo 'VERIFIED_TRANSFER_BRANCH_READY; main unchanged'
