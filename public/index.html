@@ -2226,9 +2226,23 @@ function gWordKey(w){return String(w.it).normalize("NFC").toLowerCase()+"|"+Stri
 var oldMark=markSRS;markSRS=function(w,ok){gSeen()[gWordKey(w)]=true;oldMark(w,ok)};
 isDue=function(w){return (!!w.lv||!!w.due||!!gSeen()[gWordKey(w)])&&(!w.lv||w.due<=Date.now())};
 function gReady(){return !!(D.introDone&&D.introDone[cur])||!!D.completed[cur]}
-function gIntro(){var l=L();if(!l)return;view="intro";gIntroIndex=0;gAudioWarm(l.words.slice(0,12).map(function(w){return w.it}));render()}
 var gIntroIndex=0;
-function gIntroNext(){var l=L();if(!l||!l.words.length)return;gAudioStop();gSeen()[gWordKey(l.words[gIntroIndex])]=true;gIntroIndex++;if(gIntroIndex>=l.words.length){(D.introDone||(D.introDone={}))[cur]=true;save();go("lesson");toast("Теперь можно потренироваться!");return}save();render()}
+// Start inside the learner's original tap. Never attach speech to render(),
+// which also runs on refresh/layout and may show stale or hidden cards.
+function gIntroSpeakCurrent(){
+  if(view!=="intro"||document.hidden||!gVerdictSoundOn())return;
+  if(typeof navigator!=="undefined"&&navigator.userActivation&&navigator.userActivation.isActive===false)return;
+  var l=L(),w=l&&l.words[gIntroIndex];
+  if(w&&gAudioUrl(w.it))gPlayCoursePhrase(w.it,false,false);
+}
+function gIntro(){var l=L();if(!l||!l.words.length)return;
+  gAudioStop();view="intro";
+  var idx=gReady()?-1:l.words.findIndex(function(w){return !gKnown(w)});
+  gIntroIndex=idx>=0?idx:0;
+  gAudioWarm(l.words.slice(gIntroIndex,gIntroIndex+12).map(function(w){return w.it}));
+  render();gIntroSpeakCurrent();window.scrollTo(0,0);
+}
+function gIntroNext(){var l=L();if(view!=="intro"||!l||!l.words[gIntroIndex])return;gAudioStop();gSeen()[gWordKey(l.words[gIntroIndex])]=true;gIntroIndex++;if(gIntroIndex>=l.words.length){(D.introDone||(D.introDone={}))[cur]=true;save();go("lesson");toast("Теперь можно потренироваться!");return}save();render();gIntroSpeakCurrent()}
 var startBeforeIntro=start;start=function(customList,title){if(!customList&&!gReady()){gIntro();return}startBeforeIntro(customList,title)};
 var playBeforeIntro=play;play=function(t){if(!gReady()){gIntro();return}playBeforeIntro(t)};
 var beforeIntroRender=render;render=function(){if(view==="intro"){var l=L(),w=l&&l.words[gIntroIndex];if(!w){go("lesson");return}beforeIntroRenderNavHide();app.innerHTML='<button class="l" onclick="go(\'lesson\')">← К уроку</button><h2>Знакомство со словами</h2><p class="mut">'+(gIntroIndex+1)+' из '+l.words.length+'</p><div class="bar"><i style="width:'+((gIntroIndex+1)/l.words.length*100)+'%"></i></div><div class="glass card" style="cursor:default"><div class="lb">НОВОЕ СЛОВО</div><div class="t">'+esc(w.it)+'</div><p style="font-size:23px">'+esc(w.ru)+'</p><button onclick="say(L().words[gIntroIndex].it,false,true)">'+gSticker("speaker")+' Послушать</button><button onclick="say(L().words[gIntroIndex].it,true,true)">'+gSticker("slow")+' Медленно</button></div><button class="p" style="width:100%" onclick="gIntroNext()">Понятно, дальше →</button>';return}
@@ -2243,8 +2257,7 @@ function gLessonPace(l){
   if(!unknown&&!gReady())label="Завершить знакомство";
   return '<button class="p" style="width:100%" onclick="gIntro()"'+(l.words.length?'':' disabled')+'>'+label+'</button>';
 }
-var gIntroNextBase=gIntroNext;gIntroNext=function(){var l=L(),w=l&&l.words[gIntroIndex];if(!w)return;var k=gWordKey(w);if(!gKnown(w))gTodayNew()[k]=true;gIntroNextBase()};
-var gIntroBase=gIntro;gIntro=function(){var l=L();if(!l||!l.words.length)return;var idx=gReady()?-1:l.words.findIndex(function(w){return !gKnown(w)});gIntroBase();if(idx>=0){gIntroIndex=idx;render()}window.scrollTo(0,0)};
+var gIntroNextBase=gIntroNext;gIntroNext=function(){var l=L(),w=l&&l.words[gIntroIndex];if(view!=="intro"||!w)return;var k=gWordKey(w);if(!gKnown(w))gTodayNew()[k]=true;gIntroNextBase()};
 
 
 function gKnown(w){return !!(w.lv||w.due||gSeen()[gWordKey(w)])}

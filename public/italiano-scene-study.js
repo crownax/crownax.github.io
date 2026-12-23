@@ -95,9 +95,13 @@ function install(){
   // scoring, existing voice choice or request a new speech service.
   var priorAudioUrl=gAudioUrl;
   gAudioUrl=function(term){
-    var existing=priorAudioUrl(term);if(existing)return existing;
+    var existing=priorAudioUrl(term);
     var pack=window.ITALIANO_SCENE_STUDY_AUDIO,k=key(term),url=pack&&Object.prototype.hasOwnProperty.call(pack,k)&&pack[k];
-    return typeof url==='string'&&/^\/audio\/scene-study-v1\/[a-zA-Z0-9_-]+\.mp3$/.test(url)?url:null;
+    var valid=typeof url==='string'&&/^\/audio\/scene-study-v1\/[a-zA-Z0-9_-]+\.mp3$/.test(url);
+    // Reviewed ragno replacement: dictionary IPA /ˈraɲɲo/, recorded course voice.
+    // Restrict override to this exact verified asset; every other old clip still wins.
+    if(k==='ragno'&&valid&&url==='/audio/scene-study-v1/sara-7c4b70e5e155c55c2ea0-ipa.mp3')return url;
+    return existing||(valid?url:null);
   };
   var sceneCache=new WeakMap(),lessonCache=new Map();
   function safeDecorate(fn){try{fn();}catch(e){/* Optional helper must not disable the lesson. */}}
@@ -174,7 +178,10 @@ function install(){
         var heading=el('div','g-sv-pop-title');heading.append(title,audioButton(t.text));
         var close=btn('g-sv-dismiss','Закрыть',function(){panel.hidden=true;buttons.forEach(function(x){x.setAttribute('aria-pressed','false');});b.focus();});heading.append(close);
         panel.append(heading,el('div',null,(result.kind==='word'?'Значение из словаря курса: ':result.kind==='supplement'?'Словарная подсказка (учитывай фразу): ':'')+result.gloss));
-        result.phrases.slice(0,3).forEach(function(p){var row=el('p','g-sv-expression');var it=el('b',null,p.it);it.lang='it';row.append(it,document.createTextNode(' — '+p.ru));panel.append(row);});
+        // Tapping a word is lexical help, not a shortcut to the full cue translation.
+        // Keep useful shorter expressions; the existing "Показать перевод" remains explicit.
+        var sentenceLength=words(sentence).length;
+        result.phrases.filter(function(p){return words(p.it).length<sentenceLength;}).slice(0,3).forEach(function(p){var row=el('p','g-sv-expression');var it=el('b',null,p.it);it.lang='it';row.append(it,document.createTextNode(' — '+p.ru));panel.append(row);});
         var status=el('small','mut');panel.append(status);panel.hidden=false;play(t.text,status);
         // Same assistance semantics as an existing translation or scene-word hint.
         if(r.checked===null){r.assisted=true;r.cardIndependent=false;}
