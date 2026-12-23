@@ -476,9 +476,14 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 <script src="/italiano-dialogue-v4-561331e118.js"></script>
 <script src="/italiano-dialogue-v4-6df8961022.js"></script>
 <script src="/italiano-dialogue-v4-ccdf5f237a.js"></script>
+<script src="/italiano-dialogue-pedagogy.js"></script>
 <link rel="stylesheet" href="/italiano-course-path.css">
 <link rel="stylesheet" href="/italiano-visual-course.css">
 <script src="/italiano-visual-course.js"></script>
+<link rel="stylesheet" href="/italiano-scene-study.css">
+<script src="/audio/scene-study-v1/manifest.js"></script>
+<script src="/italiano-scene-gloss-v1.js"></script>
+<script src="/italiano-scene-study.js"></script>
 <script>
 var KEY="ital-course-3m-v1";
 var DAY=86400000;
@@ -1928,7 +1933,7 @@ function gVarietyPicPanel(c){
   var art=gPictureAsset(c.w),picked=typeof c.choiceResult==="boolean",choices=gCardChoices(c);
   if(!art)return gCardChoicePanel(c);
   var html='<section class="glass g-var g-var-pic" aria-label="Задание по картинке"><div class="lb">ПО КАРТИНКЕ</div><h2>Что на рисунке?</h2>'+
-    '<div class="g-var-art" role="img" aria-label="'+esc(art.label)+'">'+art.svg+'</div><p class="mut">Выбери название по-итальянски.</p></section>';
+    '<div class="g-var-art" role="img" aria-label="'+esc(art.label)+'">'+(window.gItalianoVisual&&window.gItalianoVisual.objectPicture?window.gItalianoVisual.objectPicture(art,c.w):art.svg)+'</div><p class="mut">Выбери название по-итальянски.</p></section>';
   if(picked){
     var correct='<strong lang="it">'+esc(c.w.it)+'</strong> <span>· '+esc(c.w.ru)+'</span>';
     return html+'<div class="g-var-feedback" role="status">'+(c.choiceResult?correct:'Твой ответ: <span lang="it">'+esc(choices[c.choicePick])+'</span><br>Правильно: '+correct)+'</div>'+
@@ -3093,6 +3098,7 @@ function gErrorsPage(){
 }
 function gScene(purpose,id){
   if(Number(id)!==9501)return "";
+  if(window.gItalianoVisual&&window.gItalianoVisual.previewEnabled)return '<img class="g-mini-scene '+(purpose==="exercise"?"g-mini-exercise":"")+'" src="/scene-art/lesson-9501-s0.webp" width="830" height="464" alt="" decoding="async" fetchpriority="low">';
   return '<img class="g-mini-scene '+(purpose==="exercise"?"g-mini-exercise":"")+'" src="/scenes/station-v1.webp" width="800" height="260" alt="" decoding="async" fetchpriority="low">';
 }
 answer=function(ok){
@@ -3897,7 +3903,33 @@ function gSceneTileShuffle(cards,r){
   }
   return cards;
 }
+function gScenePreparePedagogy(r){
+  r.pedagogy=null;r.pedagogyKey=null;r.pedagogyAssist=false;
+  var p=window.gItalianoDialoguePedagogy;
+  if(!p||typeof window.gScenePreparedVocabulary!=="function")return;
+  try{
+    var vocabulary=window.gScenePreparedVocabulary(r.model,r.dialogue,r.id),lesson=L();
+    var cfg=p.prepareScene({id:r.id,slot:r.indices[r.index],stage:r.stage,lesson:lesson,model:r.model,dialogue:r.dialogue,glossary:vocabulary,syllabus:window.gDialogueSyllabusV4,legacyExercises:gSceneTileExercises});
+    if(!cfg||!Array.isArray(cfg.turns)||cfg.turns.length!==r.dialogue.length)return;
+    r.pedagogy=cfg;
+    // The scene plan is a per-run clone; vocabulary gate introduces any
+    // extra exact translated study items before assessment. Do not edit D.
+    // Stage 3 remains independent free-entry practice, not a tile test.
+    if(r.stage<=2&&cfg.reviewRows.length)r.model.preteach=(r.model.preteach||[]).concat(cfg.reviewRows);
+  }catch(e){r.pedagogy=null;}
+}
 function gSceneInstallBank(r){
+  var spec=r.pedagogy&&r.pedagogy.turns[r.turn],p=window.gItalianoDialoguePedagogy;
+  if(spec&&p){
+    var key=r.index+":"+r.turn;
+    if(r.pedagogyKey!==key){r.pedagogyKey=key;r.pedagogyAssist=!!spec.scaffold;}
+    var cards=p.cards(spec,r.pedagogyAssist),correct=cards.filter(function(c){return c.kind==="answer";});
+    r.bank=gSceneTileShuffle(cards,r);
+    // Avoid the canonical order as an intact visible prefix; for a single
+    // answer word don't bias its position by forcing a distractor first.
+    if(correct.length>1&&correct.every(function(c,i){return gSceneClean(r.bank[i].w)===gSceneClean(c.w);}))r.bank.push(r.bank.shift());
+    return;
+  }
   var q=gSceneTurn(r),words=gSceneTokens(q.answer),exercise=gSceneTileExercise(r),pool=words.slice();
   if(exercise){
     // Use this contrast only if in the actual cue AND explicitly covered in
@@ -4039,7 +4071,7 @@ function gSceneOpenCard(gesture){
   clearTimeout(gSceneAutoTimer);gAudioStop();gSceneNarrationStop();
   var ix=r.index,plan=gScenePlan(r.id,r.indices[ix],r.cards[ix]),sc=plan.model;
   r.model=sc;r.dialogue=plan.dialogue;r.isFullDialogue=plan.full;r.turn=0;r.history=[];
-  gSceneInstallBank(r);
+  gScenePreparePedagogy(r);gSceneInstallBank(r);
   r.choices=[];r.cardIndependent=true;r.followUsed=false;r.skipFollow=false;r.cueTranslated=false;r.introLocked=false;r.narrationPlaying=false;
   r.guided=r.stage===1&&r.index===0&&r.independent===0;
   r.wordsHelp=null;r.wordsHelpOpen=false;
@@ -4060,6 +4092,9 @@ function gSceneOpenCard(gesture){
 function gSceneResetTurn(r){
   r.picked=[];r.selected=-1;r.draft="";r.checked=null;r.last="";r.hint=false;r.modelShown=false;r.assisted=false;
   r.mode=!r.turn&&r.choices.length?"choice":(r.guided||r.turn&&r.stage===1)&&r.bank.length>0?"tiles":"free";
+  // A bank with no reviewed distractor discloses the word set. Start with
+  // recall; explicit voluntary tile assistance remains available.
+  if(r.mode==="tiles"&&r.pedagogy&&r.pedagogy.turns[r.turn]&&!r.pedagogy.turns[r.turn].distractors.length)r.mode="free";
   r.shot=r.turn?"follow":"establish";
   if(r.cueTranslated&&gSceneText(gSceneTurn(r).cueRu))r.assisted=true;
 }
@@ -4110,7 +4145,9 @@ function gScenePaint(focusTitle){
     if(r.mode==="choice"){
       h+='<p class="mut">Выбери реплику или напиши свой вариант.</p><div class="g-sc-bank">'+r.choices.map(function(w,i){return gSceneBtn(w,"choice:"+i,"g-sc-tile",'lang="it" data-haptic="verdict"');}).join("")+'</div>'+gSceneBtn("Ввести самостоятельно","type","g-sc-help");
     }else if(r.mode==="tiles"){
-      h+='<p class="mut">Собери реплику. Перетащи слово, чтобы изменить порядок.</p><span id="g-sc-order-help" class="g-sc-visually-hidden">С клавиатуры: Alt и стрелка перемещают слово, Delete убирает его.</span><div class="g-sc-chosen" aria-label="Собранный ответ">'+(r.picked.length?r.picked.map(function(b,i){return gSceneBtn(r.bank[b].w,"sel:"+i,"g-sc-tile",'lang="it" draggable="false" aria-describedby="g-sc-order-help" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Delete" data-pos="'+i+'" aria-pressed="'+(i===r.selected)+'"');}).join(""):'<small class="mut">Твоя реплика появится здесь</small>')+'</div>';
+      var pSpec=r.pedagogy&&r.pedagogy.turns[r.turn];
+      if(pSpec&&pSpec.scaffold)h+='<div class="g-sc-tools"><p class="mut">'+(r.pedagogyAssist?(pSpec.scaffold.kind==="short"?"Короткий ответ подходит в этой ситуации.":"Собери реплику из смысловых групп."):"Собери полную реплику из отдельных слов.")+'</p>'+gSceneBtn(r.pedagogyAssist?"Отдельными словами":"С опорой","toggleScaffold","g-sc-help",r.picked.length?"disabled":"")+'</div>';
+      h+='<p class="mut">Собери реплику. '+(pSpec&&pSpec.distractors.length?'Лишние слова могут остаться. ':'')+'Перетащи карточку, чтобы изменить порядок.</p><span id="g-sc-order-help" class="g-sc-visually-hidden">С клавиатуры: Alt и стрелка перемещают слово, Delete убирает его.</span><div class="g-sc-chosen" aria-label="Собранный ответ">'+(r.picked.length?r.picked.map(function(b,i){return gSceneBtn(r.bank[b].w,"sel:"+i,"g-sc-tile",'lang="it" draggable="false" aria-describedby="g-sc-order-help" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Delete" data-pos="'+i+'" aria-pressed="'+(i===r.selected)+'"');}).join(""):'<small class="mut">Твоя реплика появится здесь</small>')+'</div>';
       if(r.selected>=0)h+='<div class="g-sc-edit">'+gSceneBtn("Убрать слово","remove")+'</div>';
       h+='<div class="g-sc-bank">'+r.bank.map(function(o,j){return gSceneBtn(o.w,"add:"+j,"g-sc-tile",'lang="it" '+(r.picked.indexOf(j)>=0?"disabled":""));}).join("")+'</div>';
       h+=gSceneBtn("Ввести самостоятельно","type","g-sc-help")+gSceneBtn("Проверить","check","p g-sc-main",!r.picked.length?"disabled":"");
@@ -4270,6 +4307,7 @@ app.addEventListener("click",function(e){
     if(a==="follow")gSceneContinue(r);
     return;
   }
+  if(a==="toggleScaffold"&&r.mode==="tiles"&&!r.picked.length&&r.pedagogy&&r.pedagogy.turns[r.turn]&&r.pedagogy.turns[r.turn].scaffold){r.pedagogyAssist=!r.pedagogyAssist;gSceneInstallBank(r);r.assisted=true;r.cardIndependent=false;gScenePaint();return;}
   if(a==="type"){r.mode="free";r.draft=r.picked.map(function(i){return r.bank[i].w}).join(" ");r.assisted=true;}
   else if(a==="hint"){r.hint=true;r.assisted=true;}
   else if(a==="useTiles"&&r.stage<=2&&r.bank.length>0){r.mode="tiles";r.assisted=true;}
@@ -4569,6 +4607,7 @@ function addLessonGlossary(){var lesson=L(),host=app.querySelector('.g-lesson-st
 var prior=render;render=function(){var value=prior.apply(this,arguments);if(view==='lesson')addLessonGlossary();return value;};
 })();
 var italianVisualPriorRender=render;render=function(){var answer=italianVisualPriorRender.apply(this,arguments);if(window.gItalianoVisual)window.gItalianoVisual.applyView(app,view,typeof P!=="undefined"&&P?P.t:"");return answer;};
+if(window.gItalianoSceneStudy)window.gItalianoSceneStudy.install();
 gInsightsInstall();
 load(function(){
   gSeedBook();

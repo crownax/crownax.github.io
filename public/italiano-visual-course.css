@@ -59,3 +59,20 @@
 #app[data-iv-view=course] h1{letter-spacing:-.025em;overflow-wrap:anywhere}
 #app[data-iv-view=course] .seg{scrollbar-width:thin}
 #app[data-iv-view=course] button.item{min-height:48px}
+
+/* Scene photographs in existing picker/lesson cards; vectors remain a load-failure fallback. */
+.iv-photo-card{position:relative;display:block;overflow:hidden;padding:0!important;line-height:0;isolation:isolate}
+.iv-photo-card>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
+.iv-photo-card.iv-loaded>img{opacity:1}.iv-photo-card.iv-loaded>.iv-vector{visibility:hidden}
+.iv-thumb .iv-photo-card>img{object-fit:contain;background:var(--iv-pale)}
+
+.iv-frame.iv-portrait{aspect-ratio:6/5}
+.iv-frame.iv-portrait>img[data-iv-art]{object-fit:contain;background:var(--iv-pale)}
+.iv-object-card{aspect-ratio:1/1;width:100%;height:auto;max-height:210px}
+.iv-object-card>img{object-fit:contain}
+.iv-object-card>.iv-vector{height:100%;display:grid;place-items:center}
+
+.iv-frame.iv-clue-fit>img[data-iv-art]{object-fit:contain;background:var(--iv-pale)}
+
+/* Lesson 11 wide photos retain clocks and weekly rota clues in cover cells. */
+.iv-course-scenes .iv-photo-card>img[src^="/scene-art/lesson-11-s"]{object-fit:contain;background:var(--iv-pale)}
