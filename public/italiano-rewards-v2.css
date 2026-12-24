@@ -1,0 +1,45 @@
+/* Local Giardino celebration. No overlays, external assets, or delayed actions. */
+#app .grv-result {--grv-warm:#d5a675;--grv-sage:#86a995;--grv-cream:#f2d5af;position:relative;overflow:hidden}
+#app .grv-result h1 {margin-bottom:5px}
+#app .grv-hero {display:grid;place-items:center;position:relative;width:100%;height:72px;margin:2px auto 4px;pointer-events:none}
+#app .grv-micio {width:75px;height:58px;position:relative;z-index:2;filter:drop-shadow(0 5px 9px #1c322855)}
+#app .grv-star {position:absolute;width:25px;height:25px;left:calc(50% + 33px);top:3px}
+#app .grv-confetti {position:absolute;inset:0;pointer-events:none}
+#app .grv-piece {position:absolute;left:50%;top:48%;height:8px;width:5px;border-radius:3px;background:var(--tone);opacity:0}
+#app .grv-live .grv-piece {animation:grv-burst 630ms cubic-bezier(.14,.74,.38,1) both}
+#app .grv-live .grv-micio {transform-origin:center bottom;animation:grv-jump 640ms cubic-bezier(.2,.8,.25,1) both}
+#app .grv-result.gm-result-ready .g-result-percent,
+#app .grv-result .g-result-percent {border-radius:50%;position:relative;display:grid;place-items:center;width:clamp(112px,39vw,149px);height:auto;aspect-ratio:1;margin:4px auto 12px;background:var(--glass-strong);animation:none!important;box-shadow:inset 0 1px 0 #ffffff35,0 6px 20px #293d3426}
+#app .grv-result .g-result-percent::after {content:none!important}
+#app .grv-ring {position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
+#app .grv-ring circle {fill:none;stroke-width:7;stroke-linecap:round}
+#app .grv-ring-track {stroke:var(--glass-border)}
+#app .grv-ring-value {stroke:var(--grv-sage);stroke-dasharray:100;stroke-dashoffset:var(--grv-offset)}
+#app .grv-live .grv-ring-value {animation:grv-draw 670ms cubic-bezier(.2,.8,.24,1) both}
+#app .grv-ring-text {position:relative;font-size:clamp(30px,11vw,49px);font-variant-numeric:tabular-nums}
+#app .grv-score-star {position:absolute;right:-2px;top:-2px;width:25px;height:25px}
+#app .grv-streak {border:1px solid var(--glass-border);border-radius:18px;padding:12px 10px;margin:12px 0;text-align:left;background:linear-gradient(125deg,#d5a67520,transparent 65%),var(--glass-strong)}
+#app .grv-streak-row {display:flex;align-items:center;gap:12px}
+#app .grv-flame {flex:none;width:40px;height:45px;filter:drop-shadow(0 3px 8px #d5a67555)}
+#app .grv-live .grv-streak .grv-flame {animation:grv-fire 640ms ease-out both}
+#app .grv-streak-copy {display:grid;gap:2px}
+#app .grv-count {font-size:clamp(22px,6.5vw,29px);line-height:1.12;font-variant-numeric:tabular-nums}
+#app .grv-streak-sub {font-size:12px;color:var(--mut)}
+#app .grv-week {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:12px}
+#app .grv-day {display:grid;justify-items:center;gap:4px;font-size:10px;min-width:0}
+#app .grv-day-mark {height:24px;width:24px;display:grid;place-items:center;border:1px solid var(--glass-border);border-radius:50%;font-size:16px}
+#app .grv-day-mark svg {width:23px;height:23px}
+#app .grv-day.is-today .grv-day-mark {border-color:var(--grv-warm);box-shadow:0 0 0 2px #d5a67530}
+#app .grv-live .grv-day.is-today .grv-day-mark {animation:grv-tick 360ms 300ms both}
+#app .grv-result>p:not(.mut) {background:var(--glass-strong);border:1px solid var(--glass-border);border-radius:16px;padding:10px}
+#app .grv-live>p,#app .grv-live>.g-sc-result {animation:grv-row 300ms 90ms both}
+#app .grv-live>.g-sc-result:nth-of-type(3),#app .grv-live>p:nth-of-type(2){animation-delay:170ms}
+#app .grv-live>.g-sc-result:nth-of-type(4),#app .grv-live>p:nth-of-type(3){animation-delay:240ms}
+#app .grv-result .grv-skip {font-size:12px;min-height:44px;background:transparent;box-shadow:none;border:0;text-decoration:underline;color:var(--fg)}
+@keyframes grv-jump {0%{transform:translateY(4px) scale(1,.9)}40%{transform:translateY(-8px) scale(.96,1.05)}70%{transform:translateY(0) scale(1.05,.95)}100%{transform:none}}
+@keyframes grv-burst {0%{transform:scale(.3);opacity:0}20%{opacity:1}90%{opacity:.6}100%{transform:translate(var(--x),var(--y)) rotate(var(--turn));opacity:0}}
+@keyframes grv-draw {from{stroke-dashoffset:100}to{stroke-dashoffset:var(--grv-offset)}}
+@keyframes grv-fire {0%{filter:grayscale(1);transform:scale(.85)}58%{filter:drop-shadow(0 0 11px #d5a675a0);transform:scale(1.15)}100%{filter:drop-shadow(0 3px 8px #d5a67555);transform:none}}
+@keyframes grv-tick {0%{transform:scale(.75)}65%{transform:scale(1.15)}100%{transform:none}}
+@keyframes grv-row {from{opacity:.65;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#app .grv-result *,#app .grv-result *::before,#app .grv-result *::after{animation:none!important;transition:none!important}}

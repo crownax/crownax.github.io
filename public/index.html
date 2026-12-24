@@ -468,6 +468,8 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 </defs></svg>
 <div id="app"></div>
 <div id="toast" class="toast"></div>
+<link rel="stylesheet" href="/italiano-number-ruler.css">
+<script src="/italiano-number-ruler.js"></script>
 <script src="/audio/da24a33283b6.js"></script>
 <script src="/audio/context-v1/manifest.js"></script>
 <script src="/audio/a1-treno-v1/manifest-r2.js"></script>
@@ -484,6 +486,12 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 <script src="/audio/scene-study-v1/manifest.js"></script>
 <script src="/italiano-scene-gloss-v1.js"></script>
 <script src="/italiano-scene-study.js"></script>
+<link rel="stylesheet" href="/italiano-motion.css">
+<script src="/italiano-motion.js"></script>
+<link rel="stylesheet" href="/italiano-rewards-v2.css">
+<script src="/italiano-rewards-v2.js"></script>
+<link rel="stylesheet" href="/italiano-carousel-v1.css">
+<script src="/italiano-carousel-v1.js"></script>
 <script>
 var KEY="ital-course-3m-v1";
 var DAY=86400000;
@@ -1602,7 +1610,8 @@ function rGame(){
       h+='<input id="ty" placeholder="Введите ответ" autocapitalize="off" autocomplete="off" '+(r!==null?'disabled value="'+esc(P.pick)+'"':'')+' onkeydown="if(event.key===\'Enter\')ansType()">';
       if(r===null)h+='<button class="p" style="width:100%" data-haptic="verdict" onclick="ansType()">Проверить</button>';
     }else{
-      h+=P.opts.map(function(o,i){
+      var numericMarkup=window.ItalianoNumberRuler&&window.ItalianoNumberRuler.markup(P);
+      h+=numericMarkup||P.opts.map(function(o,i){
         var st=r===null?"":o===ans?" g-answer-right":o===P.pick?" g-answer-wrong":"";
         var mark=st?'<span class="g-answer-mark" aria-hidden="true">'+(o===ans?'✓':'×')+'</span>':'';
         return '<button class="item g-quiz-choice-option'+st+'" '+(r!==null?'disabled ':'')+'data-haptic="verdict" onclick="ansOpt('+i+',event.detail===0)"><span>'+esc(o)+'</span>'+mark+'</button>';
@@ -1948,6 +1957,7 @@ function gStudyProgress(){
   if(p)p.textContent="Карточка "+(S.n-S.q.length+1)+" / "+S.n;
   var bar=app.querySelector(".bar i");
   if(bar)bar.style.width=((S.n-S.q.length)/S.n*100)+"%";
+  if(window.gItalianoMotion)window.gItalianoMotion.progress(app,S);
 }
 function gMatchTileState(g,side,i){
   var pending=g.pending,done=g.done.includes(i),missed=g.missed.includes(i),
@@ -2096,6 +2106,7 @@ function gCardChoiceSelect(i,keyboard){
   gSpeakVerdict(ok,c.side==="ru"?(cx?cx[1].replace("___",cx[3]):c.w.it):null);
   if(!S.retry)gInsightsGrade(c.choiceResult);
   if(cx||c.gp){S.flip=true;render()}else flip(true);
+  if(window.gItalianoMotion)window.gItalianoMotion.verdict(app,run,c,ok);
   var next=app.querySelector(".g-card-choice-next");if(keyboard&&next)next.focus({preventScroll:true});
   gQueueAutoAdvance(ok,function(){
     return view==="study"&&S===run&&S.q[0]===c&&S.flip&&c.choiceResult===ok;
@@ -2153,12 +2164,12 @@ function importAll(){
 function gDate(offset){var d=new Date();d.setDate(d.getDate()+(offset||0));return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function gActivity(){if(!D.activityV2||typeof D.activityV2!=="object")D.activityV2={};return D.activityV2}
 function gStreak(){var a=gActivity(),n=0,i=a[gDate()]?0:-1;while(a[gDate(i)]&&n<10000){n++;i--}return n}
-function gComplete(){var a=gActivity(),k=gDate();a[k]=(a[k]||0)+1;gDayRemember(k,a[k]);D.streak=gStreak();D.bestStreakV2=Math.max(D.bestStreakV2||0,D.streak);save()}
+function gComplete(grvRun){var a=gActivity(),k=gDate(),grvBefore=gStreak(),grvDone=!!a[k],grvBest=D.bestStreakV2||0;a[k]=(a[k]||0)+1;gDayRemember(k,a[k]);D.streak=gStreak();D.bestStreakV2=Math.max(D.bestStreakV2||0,D.streak);save();if(grvRun&&window.gItalianoRewards){try{var m=(new Date().getDay()+6)%7;var week=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map(function(label,i){var day=gDate(i-m);return {label:label,date:day,today:day===k,done:!!a[day]}});window.gItalianoRewards.capture(grvRun,grvBefore,D.streak,grvBest,D.bestStreakV2,grvDone,week,D.micioOff)}catch(e){}}}
 addXP=function(pts,reason){D.xp=(D.xp||0)+pts;save();if(reason)toast("+"+pts+" XP · "+reason)};
 var gAnswer=answer;answer=function(ok){if(!S||!S.flip||!S.q.length)return;var pending=S.q.length;gAnswer(ok);if(pending&&S.q.length===0){gComplete();gMicio("Bravissimo! Упражнение завершено");render()}};
 var gNext=nxt;nxt=function(){var pending=P&&P.i<P.q.length;if(!pending||P.res===null)return;gNext();if(P.i===P.q.length){gComplete();gMicio("Ottimo! Ещё один шаг к цели");render()}};
 var gFin=fin;fin=function(ok){if(!P||P.res!==null)return;gFin(ok);P.combo=ok?(P.combo||0)+1:0;if(P.combo&&P.combo%5===0)gMicio("Bravissimo! "+P.combo+" верных подряд")};
-function gMicio(msg){var t=document.getElementById("toast");toast(msg);if(D.micioOff)return;var svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 64 48");svg.setAttribute("class","g-cat");svg.innerHTML='<path d="M12 22 L10 5 25 14 Q32 11 39 14 L54 5 52 22 Q65 44 32 46 Q0 44 12 22Z" fill="#B4C3AC" stroke="#516D5C" stroke-width="2"/><path d="M19 28 Q24 22 29 28 M35 28 Q40 22 45 28 M28 35 Q32 39 36 35" fill="none" stroke="#293D34" stroke-width="2" stroke-linecap="round"/>';t.prepend(svg)}
+function gMicio(msg){var t=document.getElementById("toast");toast(msg);if(D.micioOff)return;var svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 64 48");svg.setAttribute("class","g-cat");svg.innerHTML='<path d="M12 22 L10 5 25 14 Q32 11 39 14 L54 5 52 22 Q65 44 32 46 Q0 44 12 22Z" fill="#B4C3AC" stroke="#516D5C" stroke-width="2"/><path d="M19 28 Q24 22 29 28 M35 28 Q40 22 45 28 M28 35 Q32 39 36 35" fill="none" stroke="#293D34" stroke-width="2" stroke-linecap="round"/>';t.prepend(svg);if(window.gItalianoMotion)window.gItalianoMotion.micio(svg)}
 var gRaceObserver=null;
 function gRaceN(value){return Math.max(0,Math.floor(Number(value)||0))}
 function gRaceCompare(a,b){return gRaceN(a.words)-gRaceN(b.words)||gRaceN(a.exercises)-gRaceN(b.exercises)}
@@ -2417,7 +2428,7 @@ async function gFriendApi(path,body){if(!tg||!tg.initData)throw Error("Откр�
 var gFriendsGeneration=0;
 function gFriendStatus(msg){var n=document.getElementById("friend-status");if(n)n.textContent=msg}
 async function gSyncActivity(){if(!tg||!tg.initData)return;try{await gFriendApi("activity",{exercises:gActivity()[gDate()]||0,words:Object.keys(gTodayNew()).length})}catch(e){}}
-var gFriendComplete=gComplete;gComplete=function(){gFriendComplete();gSyncActivity()};
+var gFriendComplete=gComplete;gComplete=function(){gFriendComplete.apply(this,arguments);gSyncActivity()};
 async function gInvite(){try{var d=await gFriendApi("invite",{});var el=document.getElementById("friend-code");if(!el)return;el.value=d.code;el.hidden=false;gFriendStatus("Отправь этот одноразовый код другу. Он действует 24 часа.");try{await navigator.clipboard.writeText(d.code)}catch(e){el.select()}}catch(e){gFriendStatus(e.message)}}
 async function gAccept(){var el=document.getElementById("friend-input");if(!el)return;try{await gFriendApi("accept",{code:el.value});gFriendsPage()}catch(e){gFriendStatus(e.message)}}
 async function gRemove(id){if(!confirm("Удалить друга из своего круга?"))return;try{await gFriendApi("remove",{id:id});gFriendsPage()}catch(e){gFriendStatus(e.message)}}
@@ -3133,7 +3144,7 @@ answer=function(ok){
     if(!S.retry){
       if(S.twoWay)gFinishPairs(S.stats);
       if(S.lessonId)D.completed[S.lessonId]=(D.completed[S.lessonId]||0)+1;
-      gRecordResult(S);addXP((S.twoWay||S.topicLesson)?15:25);gComplete();
+      gRecordResult(S);addXP((S.twoWay||S.topicLesson)?15:25);gComplete(S);
     }
     gAfterCue(null);
   }else if(!sameGrid){
@@ -3163,6 +3174,7 @@ fin=function(ok){
   }else P.err.push(c);
   P.combo=ok?(P.combo||0)+1:0;
   save();render();
+  if(window.gItalianoMotion)window.gItalianoMotion.verdict(app,P,P.i,ok);
   if(!P.retry&&P.combo&&P.combo%5===0)gMicio("Ottimo! "+P.combo+" верных подряд");
 };
 nxt=function(){
@@ -3174,7 +3186,7 @@ nxt=function(){
     if(!P.retry){
       if(P.twoWay)gFinishPairs(P.stats);
       if(P.lessonId&&!P.topicReview)D.completed[P.lessonId]=(D.completed[P.lessonId]||0)+1;
-      if(!P.topicReview){gRecordResult(P);addXP(30)}gComplete();
+      if(!P.topicReview){gRecordResult(P);addXP(30)}gComplete(P);
     }
     save();render();window.scrollTo(0,0);return;
   }
@@ -4069,6 +4081,7 @@ function gScenePaintPicker(focus){
   app.innerHTML=h;
   if(focus===true){var t=app.querySelector("h1");if(t)t.focus({preventScroll:true});window.scrollTo(0,0);}
   else if(Number.isInteger(focus)){var b=app.querySelector('[data-gsc="pick:'+focus+'"]');if(b)b.focus({preventScroll:true});}
+  if(window.ItalianoCarouselV1)window.ItalianoCarouselV1.mount(app,r);
 }
 function gSceneStart(id,wordRun,indices,gesture){
   if(!gScenePicker||gScenePicker.id!==id||gScenePicker.wordRun!==(wordRun||null))gScenePick(id,wordRun);
@@ -4215,6 +4228,7 @@ function gScenePaint(focusTitle){
     else h+='<div class="g-sc-tools">'+gSceneBtn("Продолжить разговор →","follow","p")+'</div>';
   }
   app.innerHTML=h+'</section></main>';
+  if(window.gItalianoMotion)window.gItalianoMotion.progress(app,r);
   if(focusTitle){var title=app.querySelector(".g-sc-studio h1");if(title)title.focus({preventScroll:true});window.scrollTo(0,0);}
 }
 function gSceneVerdict(){
@@ -4231,6 +4245,7 @@ function gSceneVerdict(){
     if(!r.isFullDialogue||!gSceneCanFollow(r))gSceneReplay(r.last,false);
   }else if(r.mode==="choice")gAnswerHaptic(false);
   gScenePaint();
+  if(window.gItalianoMotion)window.gItalianoMotion.verdict(app,r,r.index+":"+r.turn+":"+r.checked,ok);
   if(!ok&&!r.turn)gSceneReplay(r.model.repairIt,false,"repairIt");
   if(ok&&gSceneCanFollow(r)){
     var step=r.turn,idx=r.index;gSceneAutoTimer=setTimeout(function(){if(!document.hidden&&view==="sceneStudio"&&r===gLessonSceneRun&&idx===r.index&&step===r.turn&&r.checked==="ok")gSceneContinue(r);},650);
@@ -4247,7 +4262,7 @@ function gSceneNext(){
   var html='<main class="g-sc-studio glass g-sc-end"><div class="g-sc-eyebrow">ПРАКТИКА В КОНТЕКСТЕ</div><h1 tabindex="-1">'+(r.cards.length===1?"Сцена пройдена":"Сцены пройдены")+'</h1>'+r.cards.map(function(s,i){
     var e=r.entries[i];return '<div class="g-sc-result"><b>'+esc(s.title)+'</b><span>'+esc(e.verdict)+(" · "+e.turnCount+(e.turnCount===1?" ответ":" ответа"))+'</span>'+(e.outcome?'<p class="g-sc-outcome">'+esc(e.outcome)+'</p>':'')+'</div>';
   }).join("")+'<p class="mut">Это практика в контексте, а не оценка уровня языка.</p>'+gSceneBtn("Выбрать ещё сцены","all","p g-sc-main")+gSceneBtn(r.origin||r.wordRun?"К итогам тренировки":"К уроку","back","g-sc-main")+'</main>';
-  view="sceneSummary";app.innerHTML=html;var title=app.querySelector("h1");if(title)title.focus({preventScroll:true});window.scrollTo(0,0);
+  view="sceneSummary";app.innerHTML=html;if(window.gItalianoMotion)window.gItalianoMotion.recap(app,r);if(window.gItalianoRewards)window.gItalianoRewards.decorate(app,r,{micioOff:D.micioOff});var title=app.querySelector("h1");if(title)title.focus({preventScroll:true});window.scrollTo(0,0);
 }
 function gSceneClose(){
   var p=gScenePicker;clearTimeout(gSceneAutoTimer);gCancelAutoAdvance();gAudioStop();gSceneNarrationStop();gSceneDragCancelPress();gLessonSceneRun=null;gScenePicker=null;
@@ -4619,7 +4634,7 @@ function addLessonGlossary(){var lesson=L(),host=app.querySelector('.g-lesson-st
 }
 var prior=render;render=function(){var value=prior.apply(this,arguments);if(view==='lesson')addLessonGlossary();return value;};
 })();
-var italianVisualPriorRender=render;render=function(){var answer=italianVisualPriorRender.apply(this,arguments);if(window.gItalianoVisual)window.gItalianoVisual.applyView(app,view,typeof P!=="undefined"&&P?P.t:"");return answer;};
+var italianVisualPriorRender=render;render=function(){var answer=italianVisualPriorRender.apply(this,arguments);if(window.gItalianoVisual)window.gItalianoVisual.applyView(app,view,typeof P!=="undefined"&&P?P.t:"");if(window.gItalianoMotion){var run=view==="game"?P:view==="study"?S:null;if(run){window.gItalianoMotion.progress(app,run);window.gItalianoMotion.recap(app,run);}}if(window.gItalianoRewards){var grvRun=view==="game"?P:view==="study"?S:null;if(grvRun)window.gItalianoRewards.decorate(app,grvRun,{micioOff:D.micioOff});}return answer;};
 if(window.gItalianoSceneStudy)window.gItalianoSceneStudy.install();
 gInsightsInstall();
 load(function(){
