@@ -76,3 +76,9 @@
 
 /* Lesson 11 wide photos retain clocks and weekly rota clues in cover cells. */
 .iv-course-scenes .iv-photo-card>img[src^="/scene-art/lesson-11-s"]{object-fit:contain;background:var(--iv-pale)}
+
+/* Show a neutral placeholder while a matched scene photo loads; retain SVG only as error fallback. */
+.iv-frame:has(>img[data-iv-art][src^="/scene-art/"])>.iv-vector,
+.iv-photo-card:has(>img[data-iv-art][src^="/scene-art/"])>.iv-vector{visibility:hidden}
+.iv-frame:has(>img[data-iv-art][src^="/scene-art/"]):not(.iv-loaded),
+.iv-photo-card:has(>img[data-iv-art][src^="/scene-art/"]):not(.iv-loaded){background:var(--iv-pale,#dce6da)}
