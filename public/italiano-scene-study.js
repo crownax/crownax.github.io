@@ -115,7 +115,17 @@ function install(){
   }
   function el(tag,cl,txt){var e=document.createElement(tag);if(cl)e.className=cl;if(txt!==undefined)e.textContent=txt;return e;}
   function btn(cl,txt,fn){var b=el('button',cl,txt);b.type='button';b.addEventListener('click',fn);return b;}
-  function available(t){return audioStatus(t,gAudioUrl);}
+  // Reuse only an exact already-published slice from this very scene/actor.
+  // Never substitute a different role or a device voice for missing audio.
+  function sceneSlice(t){
+    if(view!=="sceneStudio"||!gLessonSceneRun||typeof gSceneItInfo!=="function")return null;
+    var r=gLessonSceneRun,roles=["cue","repairIt","nextIt","closingIt","turn1","turn2"];
+    for(var i=0;i<roles.length;i++){
+      var m=gSceneItInfo(r,roles[i],t);if(m)return {run:r,record:m};
+    }
+    return null;
+  }
+  function available(t){return audioStatus(t,gAudioUrl)||!!sceneSlice(t);}
   function stopNarration(){
     var r=gLessonSceneRun;
     if(r&&r.narrationPlaying){
@@ -130,16 +140,17 @@ function install(){
   }
   function play(t,status){
     stopNarration();gAudioStop();
-    if(!available(t)){if(status)status.textContent='Записи этого слова пока нет.';return false;}
-    if(status)status.textContent='';
-    gPlayCoursePhrase(t,false,true);return true;
+    if(audioStatus(t,gAudioUrl)){if(status)status.textContent="";gPlayCoursePhrase(t,false,true);return true;}
+    var slice=sceneSlice(t);
+    if(slice&&gSceneItPlay(slice.run,slice.record,t,true)){if(status)status.textContent="";return true;}
+    if(status)status.textContent="Записи этого слова пока нет.";return false;
   }
   function playTile(t){
     if(available(t))return play(t);
     // For an optional scaffold of several words, never pretend a single
     // word recording is a recording of the whole chunk.
     var parts=tokenize(t).filter(function(x){return x.word;}).map(function(x){return x.text;});
-    if(parts.length>1&&parts.every(available)){
+    if(parts.length>1&&parts.every(function(part){return audioStatus(part,gAudioUrl);})){
       stopNarration();gAudioStop();gItalianPlay(parts[0],false,true,parts.slice(1),true);return true;
     }
     return play(t);

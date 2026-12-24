@@ -415,6 +415,15 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 .g-sc-edit button,.g-sc-help,.g-sc-audio{font-size:13px;padding:8px 11px}
 .g-sc-main{width:100%;margin-top:8px}
 .g-sc-verdict p{margin:8px 0;overflow-wrap:anywhere}
+/* Clear, readable verdicts on both Giardino themes; order feedback is not an error. */
+.g-sc-verdict.is-correct,.g-sc-verdict.is-wrong,.g-sc-verdict.is-order{padding:10px 12px;border:1px solid currentColor;border-radius:14px;margin:9px 0;line-height:1.35}
+.g-sc-verdict.is-correct{background:#e2edda;color:#205236}
+.g-sc-verdict.is-wrong{background:#f8dfdc;color:#8f292b}
+.g-sc-verdict.is-order{background:#f9e9cf;color:#83500f}
+.g-sc-verdict.is-correct .mut,.g-sc-verdict.is-wrong .mut,.g-sc-verdict.is-order .mut{color:inherit;opacity:.9}
+.g-sc-verdict.is-wrong b,.g-sc-verdict.is-order b,.g-sc-verdict.is-correct b{font-weight:750}
+.g-sc-choice-last-wrong{outline:2px solid #9a3030;outline-offset:1px}
+.g-sc-choice-last-order{outline:2px solid #a56817;outline-offset:1px}
 .g-sc-resolution{background:#dce7d7}
 .g-sc-result{padding:10px 0;display:flex;flex-direction:column;border-bottom:1px solid #769481}
 .g-sc-result span{font-size:13px}
@@ -3877,7 +3886,14 @@ function gSceneItPlay(r,m,text,manual){
 /* Italiano: contextual studio without persistent grading, progress or paid services. */
 var gLessonSceneRun=null,gScenePicker=null,gSceneAutoTimer=0,gSceneRuTimer=0,gSceneRuToken=0;
 function gSceneBook(id){return Object.prototype.hasOwnProperty.call(gBuiltinLessonScenes,String(id))?gBuiltinLessonScenes[id]:null;}
-function gSceneClean(t){return String(t||"").normalize("NFC").toLocaleLowerCase("it").replace(/[’‘ʼ]/g,"'").replace(/[.,!?;:«»„“”"…]/g," ").replace(/\s*'\s*/g,"'").replace(/\s+/g," ").trim();}
+function gSceneClean(t){
+  return String(t||"").normalize("NFC").toLocaleLowerCase("it").replace(/[’‘ʼ]/g,"'").replace(/[.,!?;:«»„“”"…]/g," ")
+    .replace(/([\p{L}\p{M}]+)\s*'\s*(?=[\p{L}\p{M}])/gu,function(all,prefix){
+      // Italian truncations (especially po') remain separate from the next
+      // word; normal elisions such as l'auto keep a single token.
+      return prefix+"'"+(/^(?:po|fa|va|da|di|sta|to|be|mo|sa|do)$/u.test(prefix)?" ":"");
+    }).replace(/\s*'/g,"'").replace(/\s+/g," ").trim();
+}
 function gSceneTokens(s){return String(s||"").replace(/[.,!?;:«»„“”"…]/g," ").split(/\s+/).filter(Boolean);}
 function gSceneText(t){return typeof t==="string"?t.trim():"";}
 function gSceneReplay(text,manual,role){
@@ -3889,6 +3905,24 @@ function gSceneReplay(text,manual,role){
   gPlayCoursePhrase(text,false,!!manual);
 }
 var gSceneSettingNames={home:"Дом",street:"Город",cafe:"Кафе",shop:"Магазин",station:"Вокзал",school:"Учёба",office:"Работа",park:"Парк",clinic:"Поликлиника",travel:"Поездка",culture:"Культура",library:"Библиотека",museum:"Музей",theatre:"Театр",cinema:"Кино",sports:"Спорт",airport:"Аэропорт",hotel:"Отель",market:"Рынок",public:"Городские службы",civic:"Городские службы",seaside:"У моря",nature:"Природа",workshop:"Мастерская",community:"Местное сообщество",phone:"Звонок",online:"Онлайн",concert:"Концерт"};
+/* Reviewed exact alternatives, keyed by scene/slot/turn and guarded by canonical answer.
+   Only context-checked noun/adjective placement and polite clause position, never arbitrary permutations. */
+var gSceneReviewedAlternatives={"8/0/1":{"answer":"Sul tavolo piccolo.","variants":["Sul piccolo tavolo."]},"13/5/1":{"answer":"Vorrei un sacchetto grande.","variants":["Vorrei un grande sacchetto."]},"9004/0/0":{"answer":"Una macchina nuova.","variants":["Una nuova macchina.","Cerco una nuova macchina."]},"9004/0/1":{"answer":"Una macchina piccola.","variants":["Una piccola macchina."]},"9004/1/0":{"answer":"Due case piccole.","variants":["Due piccole case.","Sono due piccole case."]},"9004/1/2":{"answer":"La casa grande va qui.","variants":["La grande casa va qui."]},"9004/5/1":{"answer":"La cartella verde piccola.","variants":["La piccola cartella verde."]},"9005/4/1":{"answer":"Aspettiamo nella sala grande.","variants":["Aspettiamo nella grande sala."]},"9006/3/1":{"answer":"No, sono nel vaso grande.","variants":["No, sono nel grande vaso."]},"9106/1/1":{"answer":"No, al cancello piccolo.","variants":["No, al piccolo cancello."]},"9201/0/0":{"answer":"Sì, ho un libro nuovo.","variants":["Sì, ho un nuovo libro.","Ho un nuovo libro.","Un nuovo libro.","Sì, un nuovo libro."]},"9201/0/1":{"answer":"È nuova?","variants":["È una nuova penna?"]},"9201/1/0":{"answer":"Ho una penna nuova.","variants":["Ho una nuova penna.","Una nuova penna.","Sì, ho una nuova penna.","Io ho una nuova penna.","Sì, una nuova penna."]},"9201/4/0":{"answer":"Un ombrello nuovo.","variants":["Un nuovo ombrello.","Un nuovo ombrello, per favore.","Mi serve un nuovo ombrello.","Vorrei un nuovo ombrello.","Per favore, un nuovo ombrello.","Per favore, un ombrello nuovo."]},"9201/4/1":{"answer":"Un ombrello piccolo. Quanto costa?","variants":["Un piccolo ombrello. Quanto costa?"]},"9201/5/0":{"answer":"Un bicchiere nuovo.","variants":["Un nuovo bicchiere.","Un nuovo bicchiere, per favore.","Mi serve un nuovo bicchiere.","Per favore, un nuovo bicchiere.","Per favore, un bicchiere nuovo."]},"9206/2/1":{"answer":"No, dorme nella stanza piccola.","variants":["No, dorme nella piccola stanza."]},"9209/3/1":{"answer":"No, nella tasca piccola.","variants":["No, nella piccola tasca."]},"9310/5/1":{"answer":"Gli ho chiesto una stanza tranquilla.","variants":["Gli ho chiesto una tranquilla stanza."]},"9410/4/0":{"answer":"Il terminale vecchio funziona peggio di quello nuovo.","variants":["Il vecchio terminale funziona peggio di quello nuovo."]},"1/1/0":{"answer":"Gelato.","variants":["Per favore, un gelato."]},"1/1/1":{"answer":"In coppetta, per favore.","variants":["Per favore, in coppetta."]},"2/0/0":{"answer":"Buongiorno, un caffè, per favore.","variants":["Buongiorno, per favore, un caffè.","Buongiorno, per favore, vorrei un caffè.","Salve, per favore, un caffè."]},"4/0/1":{"answer":"Due, per favore.","variants":["Per favore, due."]},"6/5/0":{"answer":"Prendo un libro.","variants":["Per favore, un libro."]},"7/0/0":{"answer":"Vorrei un tè, per favore.","variants":["Per favore, vorrei un tè.","Per favore, un tè."]},"7/1/0":{"answer":"Vorrei una mela e un bicchiere d'acqua.","variants":["Per favore, una mela e un bicchiere d'acqua."]},"7/1/2":{"answer":"Naturale, per favore.","variants":["Per favore, naturale."]},"7/2/0":{"answer":"Vorrei una bottiglia di latte.","variants":["Per favore, una bottiglia di latte."]},"7/3/0":{"answer":"No, una pizza, per favore.","variants":["No, per favore, una pizza.","Per favore, una pizza."]},"7/3/1":{"answer":"Sì, due piatti, per favore.","variants":["Sì, per favore, due piatti.","Per favore, due piatti."]},"7/4/0":{"answer":"Un po’ di pane, per favore.","variants":["Per favore, un po’ di pane.","Per favore, ci porta un po’ di pane?"]},"7/5/0":{"answer":"Vorrei un gelato, per favore.","variants":["Per favore, vorrei un gelato.","Per favore, un gelato."]},"7/5/1":{"answer":"In coppetta, per favore.","variants":["Per favore, in coppetta."]},"10/2/0":{"answer":"Può aspettare cinque minuti?","variants":["Per favore, può aspettare cinque minuti?"]},"13/2/0":{"answer":"No, vorrei quel pacco lì.","variants":["No, per favore, quello lì."]},"13/5/0":{"answer":"Sì, un sacchetto, per favore.","variants":["Sì, per favore, un sacchetto.","Per favore, un sacchetto."]},"14/0/0":{"answer":"Un tavolo per due, per favore.","variants":["Per favore, un tavolo per due."]},"14/0/1":{"answer":"Dentro, per favore.","variants":["Per favore, dentro."]},"14/0/2":{"answer":"No, vicino alla finestra, per favore.","variants":["No, per favore, vicino alla finestra.","Per favore, vicino alla finestra."]},"14/1/0":{"answer":"Una bottiglia d'acqua naturale, per favore.","variants":["Per favore, una bottiglia d'acqua naturale."]},"14/2/0":{"answer":"No, il conto, per favore.","variants":["No, per favore, il conto.","Per favore, il conto.","Per favore, può portarci il conto?"]},"14/4/2":{"answer":"No, senza formaggio, per favore.","variants":["No, per favore, senza formaggio.","Per favore, senza formaggio."]},"14/5/2":{"answer":"Sì, apra questa, per favore.","variants":["Sì, per favore, apra questa.","Per favore, apra questa."]},"15/0/0":{"answer":"Scusi, dov'è la stazione?","variants":["Per favore, dov'è la stazione?"]},"15/2/0":{"answer":"Scusi, dov’è la farmacia?","variants":["Per favore, dov’è la farmacia?"]},"16/2/0":{"answer":"Due biglietti per la metro, per favore.","variants":["Per favore, due biglietti per la metro.","Per favore, due biglietti per la metropolitana."]},"20/3/0":{"answer":"Può aiutarmi a trovare una farmacia qui vicino?","variants":["Per favore, dov’è la farmacia più vicina?"]},"23/0/0":{"answer":"Può ripetere più lentamente, per favore?","variants":["Per favore, può ripetere più lentamente?","Per favore, può ripetere più piano?"]},"23/1/2":{"answer":"Sì, me la mostri, per favore.","variants":["Sì, per favore, me la mostri.","Per favore, me la mostri."]},"23/2/0":{"answer":"Come si chiama?","variants":["Per favore, mi dice il suo nome?"]},"23/2/1":{"answer":"Può ripetere il cognome, per favore?","variants":["Per favore, può ripetere il cognome?"]},"23/3/0":{"answer":"Non ho capito il nome della via. Può ripetere l’indirizzo?","variants":["Per favore, può ripetere l’indirizzo?"]},"23/4/0":{"answer":"Può scriverlo, per favore?","variants":["Per favore, può scriverlo?","Per favore, può scrivere la regola?","Per favore, me lo può scrivere?"]},"23/5/0":{"answer":"Non ho capito. Può mostrarmi dove scrivere la data?","variants":["Per favore, può mostrarmi dove scrivere la data?"]},"9002/3/2":{"answer":"Apri la finestra, per favore.","variants":["Per favore, apri la finestra."]},"9003/1/2":{"answer":"Più piccolo, per favore.","variants":["Per favore, più piccolo."]},"9004/3/1":{"answer":"Quello corto, per favore.","variants":["Per favore, quello corto."]},"9007/0/1":{"answer":"Acqua, per favore.","variants":["Per favore, acqua."]},"9007/2/1":{"answer":"Un panino, per favore.","variants":["Per favore, un panino."]},"9102/3/2":{"answer":"Un caffè, per favore.","variants":["Per favore, un caffè."]},"9102/4/0":{"answer":"Un bicchiere d’acqua, per favore.","variants":["Per favore, vorrei un bicchiere d’acqua."]},"9103/5/2":{"answer":"Adesso, per favore.","variants":["Per favore, adesso."]},"9201/1/2":{"answer":"Per Marco, grazie.","variants":["Per favore, per Marco.","Per favore, a Marco."]},"9201/2/0":{"answer":"Una casa.","variants":["Per favore, una casa."]},"9201/5/1":{"answer":"No, due bicchieri.","variants":["Per favore, due."]},"9202/0/2":{"answer":"L’italiano, per favore.","variants":["Per favore, l’italiano."]},"9202/2/2":{"answer":"Adesso, per favore.","variants":["Per favore, adesso."]},"9204/4/2":{"answer":"Un biglietto, per favore.","variants":["Per favore, un biglietto."]},"9211/0/0":{"answer":"Aspetta un minuto, per favore.","variants":["Per favore, aspetta un attimo."]},"9211/1/0":{"answer":"Non parlare, per favore.","variants":["Per favore, non parlare adesso."]},"9211/5/2":{"answer":"Lasciala stare, per favore.","variants":["Per favore, lasciala stare."]},"9307/5/2":{"answer":"Sì, vieni giù, per favore.","variants":["Sì, per favore, vieni giù.","Per favore, vieni giù."]},"9308/0/0":{"answer":"Posso fare una domanda?","variants":["Per favore, posso fare una domanda?"]},"9308/0/1":{"answer":"Posso leggere la prima frase?","variants":["Per favore, posso leggere la prima frase?"]},"9308/3/2":{"answer":"Può segnarla lei, per favore?","variants":["Per favore, può segnarla lei?"]},"9308/5/0":{"answer":"Posso aprire la finestra?","variants":["Per favore, posso aprire la finestra?"]},"9401/0/0":{"answer":"Aiutami con questa scatola, per favore.","variants":["Per favore, aiutami con la scatola."]},"9401/0/1":{"answer":"Guardalo, per favore.","variants":["Per favore, guardalo.","Per favore, guardalo un attimo."]},"9401/1/1":{"answer":"Dimmi com’è, per favore.","variants":["Per favore, dimmi com’è.","Sì, per favore, dimmi com’è."]},"9401/1/2":{"answer":"Mandamela, per favore.","variants":["Per favore, mandamela."]},"9401/2/0":{"answer":"Aiutami a cercare il biglietto, per favore.","variants":["Per favore, aiutami a cercare il biglietto.","Per favore, aiutami a trovare il biglietto.","Per favore, aiutami."]},"9401/2/1":{"answer":"Sì, aprila, per favore.","variants":["Sì, per favore, aprila.","Per favore, aprila."]},"9401/2/2":{"answer":"No, dammelo, per favore.","variants":["No, per favore, dammelo.","Per favore, dammelo."]},"9401/3/0":{"answer":"Mostrami il numero, per favore.","variants":["Per favore, mostrami il numero.","Per favore, mostrami il numero della ricevuta."]},"9401/3/1":{"answer":"Sì, leggimelo, per favore.","variants":["Sì, per favore, leggimelo.","Per favore, leggimelo."]},"9401/3/2":{"answer":"Sì, mandamela, per favore.","variants":["Sì, per favore, mandamela.","Per favore, mandamela."]},"9401/4/0":{"answer":"Passami il pallone!","variants":["Per favore, passami il pallone."]},"9401/5/0":{"answer":"Prendilo, per favore.","variants":["Per favore, prendilo.","Sì, per favore, prendilo."]},"9401/5/1":{"answer":"Sì, dammelo, per favore.","variants":["Sì, per favore, dammelo.","Per favore, dammelo."]},"9402/2/1":{"answer":"Preferirei la seconda settimana.","variants":["Per favore, la seconda settimana."]},"9402/2/2":{"answer":"Venerdì mattina, per favore.","variants":["Per favore, venerdì mattina."]},"9402/3/2":{"answer":"Al mattino, per favore.","variants":["Per favore, al mattino."]},"9409/5/2":{"answer":"Per ogni mattina, per favore.","variants":["Per favore, per ogni mattina."]},"9410/1/0":{"answer":"Leggi più lentamente, per favore.","variants":["Per favore, puoi leggere più lentamente?"]},"9410/3/0":{"answer":"Corri più lentamente in curva, per favore.","variants":["Per favore, corri più lentamente in curva."]},"9412/0/0":{"answer":"Vorrei del pane, per favore.","variants":["Per favore, vorrei del pane.","Per favore, mi dà del pane?"]},"9412/0/1":{"answer":"Sì, vorrei anche della pizza, per favore.","variants":["Sì, per favore, vorrei anche della pizza."]},"9412/1/0":{"answer":"No, grazie. Vorremmo dell’acqua.","variants":["Per favore, vorremmo dell’acqua."]},"9412/1/1":{"answer":"Sì, del pane, per favore.","variants":["Sì, per favore, del pane."]},"9412/2/0":{"answer":"Vorrei dei pomodori.","variants":["Per favore, mi dà dei pomodori?","Per favore, dei pomodori."]},"9412/2/2":{"answer":"Anche delle carote, per favore.","variants":["Per favore, anche delle carote."]},"9412/3/2":{"answer":"Compra dei pomodori, per favore.","variants":["Per favore, compra dei pomodori."]},"9412/4/0":{"answer":"Vorrei dei fiori, per favore.","variants":["Per favore, vorrei dei fiori.","Per favore, mi dà dei fiori?"]},"9412/4/1":{"answer":"Dei fiori bianchi, per favore.","variants":["Per favore, dei fiori bianchi."]},"9413/0/0":{"answer":"Ne voglio tre.","variants":["Per favore, ne vorrei tre."]},"9417/3/2":{"answer":"Di tutti i pagamenti, per favore.","variants":["Per favore, di tutti i pagamenti."]},"9419/1/1":{"answer":"Potresti lasciare l’altra finestra aperta, per favore?","variants":["Per favore, potresti lasciare l’altra finestra aperta?"]},"9419/2/1":{"answer":"Vorrei quella da dieci, per favore.","variants":["Per favore, vorrei quella da dieci."]},"9419/3/0":{"answer":"Potrebbe farmi una copia di questo documento?","variants":["Per favore, potrebbe farmi una copia?"]},"9422/2/1":{"answer":"Sì, accompagnami fino all’ingresso, per favore.","variants":["Sì, per favore, accompagnami fino all’ingresso."]},"9423/0/1":{"answer":"No, la vorrei a maniche corte.","variants":["Per favore, a maniche corte."]},"9423/4/1":{"answer":"La vorrei con la tracolla.","variants":["Per favore, con la tracolla."]},"9424/2/0":{"answer":"No, leggi il testo ad alta voce, per favore.","variants":["No, per favore, leggi il testo ad alta voce.","No, per favore, leggilo ad alta voce.","Per favore, leggi ad alta voce."]},"9501/0/0":{"answer":"Solo andata, grazie.","variants":["Per favore, solo andata.","Per favore, un biglietto di sola andata."]},"9501/2/0":{"answer":"Un biglietto per Bologna, andata e ritorno.","variants":["Per favore, andata e ritorno per Bologna."]},"9501/2/2":{"answer":"La sera, per favore.","variants":["Per favore, la sera."]}};
+function gSceneReviewedTurn(id,slot,index,turn){
+  var e=gSceneReviewedAlternatives[id+"/"+slot+"/"+index];
+  if(!e||gSceneClean(turn.answer)!==gSceneClean(e.answer))return turn;
+  var seen=new Set([turn.answer].concat(turn.variants||[]).map(gSceneClean)),extra=[];
+  e.variants.forEach(function(a){var k=gSceneClean(a);if(k&&!seen.has(k)){seen.add(k);extra.push(a);}});
+  return Object.assign({},turn,{variants:(turn.variants||[]).concat(extra)});
+}
+function gSceneWordBag(t){return gSceneTokens(gSceneClean(t)).sort();}
+function gSceneGrade(t,answers){
+  var key=gSceneClean(t),accepted=answers.filter(gSceneText),matched=accepted.find(function(a){return gSceneClean(a)===key;});
+  if(matched)return {kind:"ok",matched:matched};
+  var bag=gSceneWordBag(t);
+  if(bag.length&&accepted.some(function(a){var words=gSceneWordBag(a);return words.length===bag.length&&words.every(function(w,i){return w===bag[i];});}))return {kind:"order",matched:null};
+  return {kind:"wrong",matched:null};
+}
 /* Authored dialog: first reply is the original scene; registered turns continue it. */
 function gScenePlan(id,slot,sc){
   var all=typeof window.gSceneDialogueV4==="object"&&window.gSceneDialogueV4||{},raw=all[id+"/"+slot]||(all[id]&&all[id][slot])||sc.turns;
@@ -3902,7 +3936,9 @@ function gScenePlan(id,slot,sc){
     turns=[{cue:base.nextIt,cueRu:base.nextRu,prompt:base.followPrompt,answer:answers[0],variants:answers.slice(1),voiceRole:"nextIt"}];
   }
   var usable=turns.filter(function(q){return q&&gSceneText(q.cue)&&gSceneText(q.answer)&&gSceneText(q.prompt);}).map(function(q){return !q.voiceRole&&gSceneText(sc.nextIt)&&gAudioKey(q.cue)===gAudioKey(sc.nextIt)?Object.assign({},q,{voiceRole:"nextIt"}):q;});
-  return {model:base,full:!legacy&&usable.length>=2,dialogue:[{cue:base.cue,cueRu:base.cueRu,prompt:base.prompt,answer:base.answer,variants:base.variants||[],speakerRu:base.speakerRu,voiceRole:"cue"}].concat(usable)};
+  var dialogue=[{cue:base.cue,cueRu:base.cueRu,prompt:base.prompt,answer:base.answer,variants:base.variants||[],speakerRu:base.speakerRu,voiceRole:"cue"}].concat(usable).map(function(t,i){return gSceneReviewedTurn(id,slot,i,t);});
+  base.variants=dialogue[0].variants.slice();
+  return {model:base,full:!legacy&&usable.length>=2,dialogue:dialogue};
 }
 function gSceneTurn(r){return r&&r.dialogue&&r.dialogue[r.turn];}
 function gSceneModeLabel(plan){
@@ -3979,10 +4015,10 @@ function gSceneTranslation(r,tr){
     '<p id="g-sc-cue-ru" class="mut g-sc-cue-translation" lang="ru"'+(r.cueTranslated?"":" hidden")+'>'+esc(tr)+'</p>';
 }
 function gSceneContinue(r){
-  if(!r||view!=="sceneStudio"||!r.checked||r.checked==="review"||!gSceneCanFollow(r))return;
+  if(!r||view!=="sceneStudio"||r.checked!=="ok"||!gSceneCanFollow(r))return;
   clearTimeout(gSceneAutoTimer);gAudioStop();gSceneNarrationStop();gSceneDragCancelPress();
   var prev=gSceneTurn(r);
-  r.history.push({q:prev.cue,a:r.checked==="model"?prev.answer:r.last});
+  r.history.push({q:prev.cue,a:r.last});
   r.narrationPlaying=false;r.introLocked=false;r.turn++;r.followUsed=true;
   gSceneInstallBank(r);gSceneResetTurn(r);gScenePaint(true);
   var now=gSceneTurn(r);gSceneReplay(now.cue,false,now.voiceRole||"turn"+r.turn);
@@ -4117,6 +4153,7 @@ function gSceneOpenCard(gesture){
 }
 function gSceneResetTurn(r){
   r.picked=[];r.selected=-1;r.draft="";r.checked=null;r.last="";r.hint=false;r.modelShown=false;r.assisted=false;
+  r.feedback=null;r.attemptSerial=0;
   r.mode=!r.turn&&r.choices.length?"choice":(r.guided||r.turn&&r.stage===1)&&r.bank.length>0?"tiles":"free";
   // A bank with no reviewed distractor discloses the word set. Start with
   // recall; explicit voluntary tile assistance remains available.
@@ -4131,8 +4168,13 @@ function gSceneAnswers(r){var q=gSceneTurn(r),e=gSceneTileExercise(r);return [q.
 function gSceneBtn(text,act,cl,attrs){return '<button type="button" class="'+(cl||'')+'" data-gsc="'+act+'" '+(act==="check"?' data-haptic="verdict" ':'')+(attrs||'')+'>'+esc(text)+'</button>';}
 function gSceneAudioBtn(text,act,label){
   var r=gLessonSceneRun,role=act==="soundNext"&&r&&r.turn?(gSceneTurn(r).voiceRole||"turn"+r.turn):gSceneItRoles[act];
-  var available=role&&r&&gSceneItLesson(r.id)?gSceneItInfo(r,role,text):text&&gAudioUrl(text);
-  return available?gSceneBtn(label,act,"g-sc-audio"):"";
+  var pilot=role&&r&&gSceneItLesson(r.id),available=pilot?gSceneItInfo(r,role,text):text&&gAudioUrl(text);
+  if(available)return gSceneBtn(label,act,"g-sc-audio");
+  // An existing exact course recording may be useful when the actor-specific
+  // pilot slice is unavailable, but it is never substituted for actor autoplay.
+  if(pilot&&text&&gAudioUrl(text))return gSceneBtn("▷ Запись курса","course:"+act,"g-sc-audio");
+  return text?'<span class="mut g-sc-audio-missing">Запись пока недоступна</span>':"";
+
 }
 function gSceneBubble(label,it,ru,act,extra){
   return '<div class="g-sc-bubble"><small>'+esc(label)+'</small>'+(it?'<p lang="it"><b>'+esc(it)+'</b></p>':'')+(ru?'<p class="mut">'+esc(ru)+'</p>':'')+gSceneAudioBtn(it,act,"▷ Послушать")+(extra||"")+'</div>';
@@ -4141,8 +4183,8 @@ function gScenePaint(focusTitle){
   var r=gLessonSceneRun;if(!r||view!=="sceneStudio")return;
   beforeIntroRenderNavHide();
   if(typeof window.gSceneVocabularyPaint==="function"&&window.gSceneVocabularyPaint(r))return;
-  var turn=gSceneTurn(r),s=r.model,sc=r.index,l=L(),classPilot=gSceneItLesson(r.id)&&r.id===3&&r.indices[r.index]===0,settled=r.checked!==null&&r.checked!=="review",done=settled&&!gSceneCanFollow(r);
-  var shot=done?"result":r.checked==="review"?"repair":r.turn?"follow":settled?"follow":r.shot;
+  var turn=gSceneTurn(r),s=r.model,sc=r.index,l=L(),classPilot=gSceneItLesson(r.id)&&r.id===3&&r.indices[r.index]===0,settled=r.checked==="ok",done=settled&&!gSceneCanFollow(r);
+  var shot=done?"result":r.turn?"follow":settled?"follow":r.shot;
   var art=typeof gSceneIllustration==="function"?gSceneIllustration(s,r.id,r.indices[sc],shot):"";
   if(window.gItalianoVisual)art=window.gItalianoVisual.stage(s,r.id,r.indices[sc],shot,r.turn,art);
   var h='<main class="g-sc-studio"><header class="g-sc-head">'+gSceneBtn("← К сценам","all","l")+'<span>СЦЕНА '+(sc+1)+' / '+r.cards.length+'</span></header><div class="bar"><i style="width:'+((sc+1)/r.cards.length*100)+'%"></i></div>';
@@ -4150,6 +4192,7 @@ function gScenePaint(focusTitle){
   var picture=gSceneText(s.setup)||gSceneText(s.visual),orient=gSceneText(s.orientRu)||picture;
   if(!r.turn&&r.stage===1&&r.guided&&orient)h+='<p class="g-sc-caption g-sc-orient">'+esc(orient)+'</p>';
   var description=shot==="result"?gSceneOutcome(s)||picture:picture;
+  if(art&&art.indexOf('data-iv-context-photo="true"')>=0)description="Место начала сцены: "+picture;
   if(art)h+='<div class="g-sc-art"'+(description?' role="img" aria-label="'+esc(description)+'"':'')+'>'+art+'</div>';
   if(!r.turn&&!(r.stage===1&&r.guided)&&orient)h+='<details class="g-sc-context"><summary>Контекст на русском</summary><p class="g-sc-caption">'+esc(orient)+'</p></details>';
   if(!r.turn&&(r.narrationPlaying||gSceneNarrationReady(r))){
@@ -4168,8 +4211,15 @@ function gScenePaint(focusTitle){
   if(r.isFullDialogue&&r.checked===null)h+=gCoursePathSceneWords(r);
   h+='<section class="glass g-sc-response"><div class="g-sc-eyebrow">'+(r.isFullDialogue?"ДИАЛОГ":r.dialogue.length>1?"КОРОТКИЙ ДИАЛОГ":"КОРОТКАЯ ПРАКТИКА")+' · РЕПЛИКА '+(r.turn+1)+' ИЗ '+r.dialogue.length+'</div><p class="g-sc-prompt">'+esc(turn.prompt)+'</p>';
   if(r.checked===null){
+    if(r.feedback){
+      var isOrder=r.feedback==="order";
+      h+='<div class="g-sc-verdict '+(isOrder?'is-order':'is-wrong')+'" role="status" aria-live="polite"><b>'+esc(isOrder?'Попробуй переставить слова':'Попробуй ещё раз')+'</b>';
+      if(isOrder)h+='<p>Слова подходят. Измени их порядок и проверь ещё раз.</p>';
+      else h+='<p>Ответ не совпал с вариантами урока. Исправь его и проверь ещё раз.</p>';
+      h+='</div>';
+    }
     if(r.mode==="choice"){
-      h+='<p class="mut">Выбери реплику или напиши свой вариант.</p><div class="g-sc-bank">'+r.choices.map(function(w,i){return gSceneBtn(w,"choice:"+i,"g-sc-tile",'lang="it" data-haptic="verdict"');}).join("")+'</div>'+gSceneBtn("Ввести самостоятельно","type","g-sc-help");
+      h+='<p class="mut">Выбери реплику или напиши свой вариант.</p><div class="g-sc-bank">'+r.choices.map(function(w,i){return gSceneBtn(w,"choice:"+i,"g-sc-tile"+(r.feedback&&gSceneClean(w)===gSceneClean(r.last)?r.feedback==="order"?" g-sc-choice-last-order":" g-sc-choice-last-wrong":""),'lang="it" data-haptic="verdict"');}).join("")+'</div>'+gSceneBtn("Ввести самостоятельно","type","g-sc-help");
     }else if(r.mode==="tiles"){
       var pSpec=r.pedagogy&&r.pedagogy.turns[r.turn];
       if(pSpec&&pSpec.scaffold)h+='<div class="g-sc-tools"><p class="mut">'+(r.pedagogyAssist?(pSpec.scaffold.kind==="short"?"Короткий ответ подходит в этой ситуации.":"Собери реплику из смысловых групп."):"Собери полную реплику из отдельных слов.")+'</p>'+gSceneBtn(r.pedagogyAssist?"Отдельными словами":"С опорой","toggleScaffold","g-sc-help",r.picked.length?"disabled":"")+'</div>';
@@ -4192,72 +4242,83 @@ function gScenePaint(focusTitle){
       }
       h+=gSceneBtn("Проверить","check","p g-sc-main",!r.draft.trim()?"disabled":"");
     }
-  }else{
-    var status=r.checked==="ok"?"Подходит!":r.checked==="self"?"Ты сверил смысл":r.checked==="model"?"Разбор по образцу":r.mode==="choice"?"Уточни реплику":"Уточни, что ты имеешь в виду";
-    h+='<div class="g-sc-verdict" role="status"><b>'+esc(status)+'</b><p class="mut">Твой ответ: <span lang="it">'+esc(r.last)+'</span></p>';
-    if(r.checked==="review"){
-      var showRepair=!r.turn&&(gSceneText(s.repairIt)||gSceneText(s.repairRu));
-      if(showRepair)h+=gSceneBubble(classPilot?"УЧИТЕЛЬ УТОЧНЯЕТ":"СОБЕСЕДНИК УТОЧНЯЕТ",s.repairIt,s.repairRu,"soundRepair");
-      else h+='<p class="mut">Попробуй выразить ту же мысль другими словами или сверь её с образцом.</p>';
-      if(r.mode!=="choice")h+='<p class="mut">Твой вариант не совпал с теми, что знает приложение. Это не обязательно ошибка.</p>';
-      if(r.modelShown){
-        var example=gSceneAnswers(r)[0];
-        h+='<p>Вариант курса: <b lang="it">'+esc(example)+'</b></p>'+(r.turn?"":'<p class="mut">'+esc(s.note||"")+'</p>')+gSceneAudioBtn(example,"soundAnswer","▷ Послушать образец");
-      }
-    }else if(settled){
-      if(r.checked==="model")h+='<p>Вариант курса: <b lang="it">'+esc(gSceneAnswers(r)[0])+'</b></p>';
-      if(done&&gSceneHasEnding(s)){
-        h+='<div class="g-sc-resolution"><small>ЧЕМ ЗАКОНЧИЛАСЬ СЦЕНА</small>';
-        if(gSceneOutcome(s))h+='<p class="g-sc-outcome">'+esc(gSceneOutcome(s))+'</p>';
-        if(gSceneText(s.closingIt))h+=(classPilot?'<small>ОДНОКЛАССНИЦА</small>':"")+'<p lang="it"><b>'+esc(s.closingIt)+'</b></p>'+gSceneAudioBtn(s.closingIt,"soundEnd","▷ Послушать реплику");
-        if(gSceneText(s.closingRu))h+='<p class="mut">'+esc(s.closingRu)+'</p>';
-        h+='</div>';
-      }
-      if(!done)h+='<p class="mut">Собеседник продолжает разговор.</p>';
-    }
-    h+='</div>';
-    if(r.checked==="review"){
-      h+='<div class="g-sc-tools">'+gSceneBtn("Уточнить ответ","retry","p");
-      if(!r.modelShown)h+=gSceneBtn("Сверить с образцом","showModel");
-      else{
-        if(r.mode!=="choice")h+=gSceneBtn("Смысл совпал","meaning");
-        h+=gSceneBtn("Продолжить по образцу","useModel");
-      }
+  }else if(settled){
+    h+='<div class="g-sc-verdict is-correct" role="status" aria-live="polite"><b>Верно!</b><p>Твой ответ: <span lang="it">'+esc(r.last)+'</span></p>';
+    if(done&&gSceneHasEnding(s)){
+      h+='<div class="g-sc-resolution"><small>ЧЕМ ЗАКОНЧИЛАСЬ СЦЕНА</small>';
+      if(gSceneOutcome(s))h+='<p class="g-sc-outcome">'+esc(gSceneOutcome(s))+'</p>';
+      if(gSceneText(s.closingIt))h+=(classPilot?'<small>ОДНОКЛАССНИЦА</small>':"")+'<p lang="it"><b>'+esc(s.closingIt)+'</b></p>'+gSceneAudioBtn(s.closingIt,"soundEnd","▷ Послушать реплику");
+      if(gSceneText(s.closingRu))h+='<p class="mut">'+esc(s.closingRu)+'</p>';
       h+='</div>';
-    }else if(done)h+=gSceneBtn("Дальше →","next","p g-sc-main");
+    }
+    if(!done)h+='<p>Собеседник продолжает разговор.</p>';
+    h+='</div>';
+    if(done)h+=gSceneBtn("Дальше →","next","p g-sc-main");
     else h+='<div class="g-sc-tools">'+gSceneBtn("Продолжить разговор →","follow","p")+'</div>';
   }
   app.innerHTML=h+'</section></main>';
   if(window.gItalianoMotion)window.gItalianoMotion.progress(app,r);
   if(focusTitle){var title=app.querySelector(".g-sc-studio h1");if(title)title.focus({preventScroll:true});window.scrollTo(0,0);}
 }
+function gSceneWarningHaptic(){
+  try{
+    if(!tg||(typeof tg.isVersionAtLeast==="function"&&!tg.isVersionAtLeast("6.1")))return;
+    if(tg.HapticFeedback&&typeof tg.HapticFeedback.notificationOccurred==="function")tg.HapticFeedback.notificationOccurred("warning");
+  }catch(e){/* Optional native feedback. */}
+}
+function gSceneFocusRetry(r){
+  // Rerender must not strand keyboard users at the top of the page.
+  var target=r.mode==="free"?app.querySelector("#g-sc-draft"):
+    r.mode==="tiles"?app.querySelector('.g-sc-chosen [data-pos="'+Math.max(0,r.selected)+'"]'):
+    app.querySelector(".g-sc-choice-last-wrong,.g-sc-choice-last-order");
+  if(!target)target=app.querySelector('[data-gsc="check"]');
+  if(!target)return;
+  try{
+    target.focus({preventScroll:true});
+    if(r.mode==="free"&&typeof target.setSelectionRange==="function")target.setSelectionRange(r.draft.length,r.draft.length);
+  }catch(e){/* Non-interactive clients still show the feedback. */}
+}
 function gSceneVerdict(){
   var r=gLessonSceneRun;if(!r||r.checked!==null)return;var q=r.model;
   var t=r.mode==="free"||r.mode==="choice"?r.draft:r.picked.map(function(i){return r.bank[i].w}).join(" ");
   if(!t.trim())return;
-  var k=gSceneClean(t),matched=gSceneAnswers(r).find(function(w){return gSceneClean(w)===k;}),ok=!!matched;
-  r.last=r.mode==="tiles"&&matched?matched:t;r.checked=ok?"ok":"review";if(!ok){r.assisted=true;r.cardIndependent=false;}
-  if(ok){
-    if(r.mode==="free"&&!r.assisted){r.independent++;if(gScenePicker)gScenePicker.independent=r.independent;}
-    else r.cardIndependent=false;
-    gAnswerHaptic(true);
-    // Follow-up belongs to the interlocutor: don't start the learner's sample only to cut it at turn change.
-    if(!r.isFullDialogue||!gSceneCanFollow(r))gSceneReplay(r.last,false);
-  }else if(r.mode==="choice")gAnswerHaptic(false);
-  gScenePaint();
-  if(window.gItalianoMotion)window.gItalianoMotion.verdict(app,r,r.index+":"+r.turn+":"+r.checked,ok);
-  if(!ok&&!r.turn)gSceneReplay(r.model.repairIt,false,"repairIt");
-  if(ok&&gSceneCanFollow(r)){
-    var step=r.turn,idx=r.index;gSceneAutoTimer=setTimeout(function(){if(!document.hidden&&view==="sceneStudio"&&r===gLessonSceneRun&&idx===r.index&&step===r.turn&&r.checked==="ok")gSceneContinue(r);},650);
-  }else if(ok&&!gSceneHasEnding(q)&&!gSceneCanFollow(r)){
-    var index=r.index;gSceneAutoTimer=setTimeout(function(){if(!document.hidden&&view==="sceneStudio"&&r===gLessonSceneRun&&index===r.index&&r.checked==="ok")gSceneNext();},600);
+  var result=gSceneGrade(t,gSceneAnswers(r)),ok=result.kind==="ok";
+  r.attemptSerial=(r.attemptSerial||0)+1;
+  r.last=r.mode==="tiles"&&result.matched?result.matched:t;
+  if(!ok){
+    // Leave the active turn, selected tiles, draft, bank and history intact.
+    r.feedback=result.kind;r.assisted=true;r.cardIndependent=false;
+    if(result.kind==="order")gSceneWarningHaptic();else gAnswerHaptic(false);
+    gScenePaint();gSceneFocusRetry(r);
+    if(window.gItalianoMotion)window.gItalianoMotion.verdict(app,r,r.index+":"+r.turn+":"+r.attemptSerial,false);
+    // Warning has separate native feedback. A dedicated recorded warning sound
+    // is not available; never reuse the error tone or fabricate one.
+    if(result.kind==="wrong")gVerdictTone(false);
+    return;
   }
+  r.checked="ok";r.feedback=null;
+  if(r.mode==="free"&&!r.assisted){r.independent++;if(gScenePicker)gScenePicker.independent=r.independent;}
+  else r.cardIndependent=false;
+  gAnswerHaptic(true);gScenePaint();
+  if(window.gItalianoMotion)window.gItalianoMotion.verdict(app,r,r.index+":"+r.turn+":"+r.attemptSerial,true);
+  var step=r.turn,idx=r.index;
+  function current(){return view==="sceneStudio"&&r===gLessonSceneRun&&idx===r.index&&step===r.turn&&r.checked==="ok";}
+  gVerdictTone(true,function(){
+    if(!current())return;
+    if(gSceneCanFollow(r)){
+      gSceneAutoTimer=setTimeout(function(){if(!document.hidden&&current())gSceneContinue(r);},400);
+    }else{
+      // Replay only the matching published phrase, never interrupt the grading tone.
+      gSceneReplay(r.last,false);
+      if(!gSceneHasEnding(q))gSceneAutoTimer=setTimeout(function(){if(!document.hidden&&current())gSceneNext();},600);
+    }
+  });
 }
 function gSceneNext(){
-  var r=gLessonSceneRun;if(!r||!r.checked||r.checked==="review"||gSceneCanFollow(r))return;
+  var r=gLessonSceneRun;if(!r||view!=="sceneStudio"||r.index>=r.cards.length||r.checked!=="ok"||gSceneCanFollow(r))return;
   clearTimeout(gSceneAutoTimer);gAudioStop();
   if(gScenePicker)gScenePicker.used.add(r.indices[r.index]);
-  r.entries.push({verdict:r.checked==="model"?"С образцом":r.checked==="self"?"Самопроверка":r.cardIndependent?"Самостоятельно":"С опорой",turnCount:r.turn+1,outcome:gSceneOutcome(r.model)||gSceneText(r.model.closingRu)});
+  r.entries.push({verdict:r.cardIndependent?"Самостоятельно":"С опорой",turnCount:r.turn+1,outcome:gSceneOutcome(r.model)||gSceneText(r.model.closingRu)});
   if(++r.index<r.cards.length){gSceneOpenCard();return}
   var html='<main class="g-sc-studio glass g-sc-end"><div class="g-sc-eyebrow">ПРАКТИКА В КОНТЕКСТЕ</div><h1 tabindex="-1">'+(r.cards.length===1?"Сцена пройдена":"Сцены пройдены")+'</h1>'+r.cards.map(function(s,i){
     var e=r.entries[i];return '<div class="g-sc-result"><b>'+esc(s.title)+'</b><span>'+esc(e.verdict)+(" · "+e.turnCount+(e.turnCount===1?" ответ":" ответа"))+'</span>'+(e.outcome?'<p class="g-sc-outcome">'+esc(e.outcome)+'</p>':'')+'</div>';
@@ -4314,23 +4375,23 @@ app.addEventListener("click",function(e){
   if(a==="translateCue"&&gSceneText(gSceneTurn(r).cueRu)){
     r.cueTranslated=!r.cueTranslated;if(r.cueTranslated){r.assisted=true;r.cardIndependent=false;}gScenePaint(false);var tr=app.querySelector('[data-gsc="translateCue"]');if(tr)tr.focus({preventScroll:true});return;
   }
+  if(a.startsWith("course:")){
+    var kind=a.slice(7),courseText=kind==="soundCue"&&!r.turn?r.model.cue:kind==="soundNext"&&r.turn?gSceneTurn(r).cue:kind==="soundEnd"&&r.checked==="ok"&&!gSceneCanFollow(r)?r.model.closingIt:"";
+    if(courseText&&gAudioUrl(courseText)){
+      if(r.narrationPlaying){gSceneNarrationStop();r.narrationPlaying=false;gScenePaint(false);}
+      gPlayCoursePhrase(courseText,false,true);
+    }
+    return;
+  }
   if(a==="soundCue"){if(r.narrationPlaying){gSceneNarrationStop();r.narrationPlaying=false;gScenePaint(false);}gSceneReplay(r.model.cue,true,"cue");return}
   if(a==="soundNext"&&r.turn){var turn=gSceneTurn(r);gSceneReplay(turn.cue,true,turn.voiceRole||"turn"+r.turn);return}
-  if(a==="soundEnd"&&r.checked&&r.checked!=="review"&&!gSceneCanFollow(r)){gSceneReplay(r.model.closingIt,true,"closingIt");return}
-  if(a==="soundAnswer"&&r.checked==="review"&&r.modelShown){gSceneReplay(gSceneAnswers(r)[0],true);return}
-  if(a==="soundRepair"&&r.checked==="review"&&!r.turn){gSceneReplay(r.model.repairIt,true,"repairIt");return}
+  if(a==="soundEnd"&&r.checked==="ok"&&!gSceneCanFollow(r)){gSceneReplay(r.model.closingIt,true,"closingIt");return}
   if(a==="check"){gSceneVerdict();return}
   if(r.checked===null&&a.startsWith("choice:")&&r.mode==="choice"){
     var pick=+a.slice(7);if(!Number.isInteger(pick)||pick<0||pick>=r.choices.length)return;
     r.draft=r.choices[pick];gSceneVerdict();return;
   }
   if(r.checked!==null){
-    if(r.checked==="review"){
-      if(a==="retry"){r.checked=null;r.modelShown=false;r.assisted=true;gScenePaint();var f=document.getElementById("g-sc-draft");if(f)f.focus({preventScroll:true});return}
-      if(a==="showModel"){r.modelShown=true;gScenePaint();return}
-      if((a==="meaning"||a==="useModel")&&r.modelShown){r.checked=a==="meaning"?"self":"model";gScenePaint();return}
-      return;
-    }
     if(a==="next"){gSceneNext();return}
     if(a==="follow")gSceneContinue(r);
     return;
