@@ -115,6 +115,10 @@ function activityDay(req,now=Date.now()){
 
 // A single support voucher. Only its digest is published. Bind it atomically
 // to the authenticated claimant and permit safe retries by the same account.
+async function practiceDays(db,user){
+  const rows=await db.prepare("SELECT day FROM activity WHERE user_id=? AND exercises>0 ORDER BY day DESC LIMIT 367").bind(user).all();
+  return rows.results.map(row=>row.day);
+}
 async function restorePracticeDay(db,user,code){
   const value=String(code||"").replace(/[\s-]/g,"").toLowerCase();
   if(!/^[a-f0-9]{24}$/.test(value))return json({error:"Проверь код восстановления"},400);
@@ -128,7 +132,7 @@ async function restorePracticeDay(db,user,code){
     db.prepare("INSERT INTO activity(user_id,day,exercises,words) SELECT user_id,day,1,0 FROM practice_restores WHERE voucher=? AND user_id=? ON CONFLICT(user_id,day) DO UPDATE SET exercises=MAX(exercises,1) RETURNING day").bind(digest,user)
   ]);
   if(!results[1].results?.length)return json({error:"Код уже привязан к другому аккаунту"},409);
-  return json({day,accountId:user});
+  return json({day,accountId:user,days:await practiceDays(db,user)});
 }
 function friendStreak(activeDays,today){
   let history;
@@ -164,6 +168,6 @@ const b=await req.json();
 if(url.pathname==="/api/restore-day")return await restorePracticeDay(db,u.id,b.code);
 if(url.pathname==="/api/accept"){const code=String(b.code||"").trim().toLowerCase();if(!/^[a-f0-9]{24}$/.test(code))return json({error:"Неверный код"},400);const claim=await db.prepare("UPDATE invites SET used_by=? WHERE code=? AND owner<>? AND expires>? AND used_by IS NULL RETURNING owner").bind(u.id,code,u.id,Date.now()).first();if(!claim)return json({error:"Код уже использован или истёк"},400);const pair=[u.id,claim.owner].sort();await db.prepare("INSERT OR IGNORE INTO friends(a_id,b_id) VALUES(?,?)").bind(...pair).run();return json({ok:true})}
 if(url.pathname==="/api/remove"){const other=String(b.id||"");const pair=[u.id,other].sort();await db.prepare("DELETE FROM friends WHERE a_id=? AND b_id=?").bind(...pair).run();return json({ok:true})}
-if(url.pathname==="/api/activity"){const day=activityDay(req);const clamp=(v,max)=>Math.max(0,Math.min(max,Math.floor(Number(v)||0)));await db.prepare("INSERT INTO activity(user_id,day,exercises,words) VALUES(?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET exercises=MAX(exercises,excluded.exercises),words=MAX(words,excluded.words)").bind(u.id,day,clamp(b.exercises,100),clamp(b.words,10000)).run();return json({ok:true})}
+if(url.pathname==="/api/activity"){const day=activityDay(req);const clamp=(v,max)=>Math.max(0,Math.min(max,Math.floor(Number(v)||0)));await db.prepare("INSERT INTO activity(user_id,day,exercises,words) VALUES(?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET exercises=MAX(exercises,excluded.exercises),words=MAX(words,excluded.words)").bind(u.id,day,clamp(b.exercises,100),clamp(b.words,10000)).run();return json({ok:true,accountId:u.id,days:await practiceDays(db,u.id)})}
 return json({error:"Не найдено"},404)
 }catch(e){return json({error:"Ошибка сервера друзей. Проверь настройки базы данных."},500)}}};
