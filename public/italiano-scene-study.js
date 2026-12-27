@@ -90,19 +90,7 @@ function audioStatus(t,url){try{return /^\/(?:api\/)?audio\/[a-zA-Z0-9_./-]+\.mp
 function install(){
   if(window.gItalianoSceneStudyInstalled)return;
   window.gItalianoSceneStudyInstalled=true;
-  // Existing published recordings always win. An additional pack can only
-  // register exact keys and static same-origin files; it cannot change the
-  // scoring, existing voice choice or request a new speech service.
-  var priorAudioUrl=gAudioUrl;
-  gAudioUrl=function(term){
-    var existing=priorAudioUrl(term);
-    var pack=window.ITALIANO_SCENE_STUDY_AUDIO,k=key(term),url=pack&&Object.prototype.hasOwnProperty.call(pack,k)&&pack[k];
-    var valid=typeof url==='string'&&/^\/audio\/scene-study-v1\/[a-zA-Z0-9_-]+\.mp3$/.test(url);
-    // Reviewed ragno replacement: dictionary IPA /ˈraɲɲo/, recorded course voice.
-    // Restrict override to this exact verified asset; every other old clip still wins.
-    if(k==='ragno'&&valid&&url==='/audio/scene-study-v1/sara-7c4b70e5e155c55c2ea0-ipa.mp3')return url;
-    return existing||(valid?url:null);
-  };
+  // Cards, glossary and dialogue tiles share the course voice resolver.
   var sceneCache=new WeakMap(),lessonCache=new Map();
   function safeDecorate(fn){try{fn();}catch(e){/* Optional helper must not disable the lesson. */}}
   function rowsOf(r){

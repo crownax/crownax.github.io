@@ -493,12 +493,10 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 .it-model b{display:block;font-size:1.1rem;margin:5px 0}
 .g-sc-response .g-sc-tools,.g-sc-verdict .row{flex-wrap:wrap}
 </style>
-<script src="/audio/abc2712ef001.js" defer></script>
+<script src="/audio/abc2712ef001.js"></script>
+<script src="/audio/20261227fea1.js"></script>
 <script src="/italiano-steps.js"></script>
 <script src="/italiano-number-ruler.js"></script>
-<script src="/audio/da24a33283b6.js"></script>
-<script src="/audio/context-v1/manifest.js"></script>
-<script src="/audio/a1-treno-v1/manifest-r2.js"></script>
 <script src="/italiano-scenes-2da9514abb.js"></script>
 <script src="/italiano-dialogue-v4-b2447a63f2.js"></script>
 <script src="/italiano-dialogue-v4-561331e118.js"></script>
@@ -509,9 +507,8 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 <link rel="stylesheet" href="/italiano-visual-course.css">
 <script src="/italiano-visual-course.js"></script>
 <link rel="stylesheet" href="/italiano-scene-study.css">
-<script src="/audio/scene-study-v1/manifest.js"></script>
 <script src="/italiano-scene-gloss-v1.js"></script>
-<script src="/italiano-scene-study.js"></script>
+<script src="/italiano-scene-study.js?v=paola1"></script>
 <link rel="stylesheet" href="/italiano-motion.css">
 <script src="/italiano-motion.js"></script>
 <link rel="stylesheet" href="/italiano-rewards-v2.css">
@@ -741,10 +738,17 @@ function gAudioKey(t){
 }
 // Cache only published course clips. A prepared Blob plays without a media network round trip.
 var gAudioWarmCache=new Map(),gAudioWarmPending=new Set(),gAudioWarmQueue=[],gAudioWarmActive=0;
+// The two Italian packs are both Paola, recorded with the same model,
+// synthesis settings and encoder. Only a verified male scene role overrides them.
+function gPaolaClip(key){
+  var first=window.ITALIANO_STEPS_AUDIO, second=window.ITALIANO_VOICE_AUDIO;
+  if(first&&Number.isInteger(first[key]))return "/api/audio/abc2712ef001-"+first[key]+".mp3";
+  if(second&&Number.isInteger(second[key]))return "/api/audio/20261227fea1-"+second[key]+".mp3";
+  return null;
+}
 function gAudioUrl(t){
-  var key=gAudioKey(t),extra=window.ITALIANO_CONTEXT_AUDIO,catalog=window.ITALIANO_AUDIO_CATALOG;
-  if(extra&&Object.prototype.hasOwnProperty.call(extra,key))return extra[key];
-  return catalog&&Object.prototype.hasOwnProperty.call(catalog,key)?"/api/audio/"+catalog[key]+".mp3":null;
+  var k=gAudioKey(t||"");
+  return gPaolaClip(k)||(/^[^\s]+[.!]$/u.test(k)?gPaolaClip(k.slice(0,-1)):null);
 }
 function gAudioWarm(terms){
   if(typeof fetch!=="function"||typeof URL.createObjectURL!=="function"||navigator.connection&&navigator.connection.saveData)return;
@@ -900,7 +904,7 @@ function gLocalItalian(t,slow,id,manual,onEnd){
     if(id===gItalianPlayId&&manual)toast("Для этой фразы нужен установленный итальянский голос.");
   }
 }
-function gItalianPlay(t,slow,manual,sequence,recordedOnly,preferClip){
+function gItalianPlay(t,slow,manual,sequence,recordedOnly){
   gAudioStop();
   var id=gItalianPlayId;
   var clip=gAudioUrl(t);
@@ -909,19 +913,14 @@ function gItalianPlay(t,slow,manual,sequence,recordedOnly,preferClip){
     if(recordedOnly){if(manual)toast("Для этой фразы пока нет записи курса.");return}
     gLocalItalian(String(t),slow,id,manual,next);return;
   }
-  var warm=gAudioWarmCache.has(clip)||(gPlayingClipSource===clip&&gItalianAudio&&gItalianAudio.readyState>=2);
-  if(!preferClip&&!recordedOnly&&!manual&&!warm&&gSentenceTokens(t).length===1&&gPreferredLocalItalian()){
-    gLocalItalian(String(t),slow,id,manual,next);
-    gAudioWarm([String(t)]);
-    return;
-  }
   var a=gAudioPlayer(),failed=false;
   a.onerror=function(){
     if(id!==gItalianPlayId||failed)return;
     failed=true;
     a.onended=null;a.onplaying=null;a.pause();
-    if(recordedOnly){if(manual)toast("Не загрузилась запись курса. Нажми «Озвучить фразу» ещё раз.");return}
-    gLocalItalian(String(t),slow,id,manual,next);
+    // Never switch voices because of a slow request or a blocked autoplay.
+    gPlayingClipSource=null;
+    if(manual)toast("Не удалось включить запись. Нажми ещё раз.");
   };
   a.onplaying=function(){if(id===gItalianPlayId){gSpeechStartedId=id;gApplyClipPace(a,t,slow,id)}};
   a.onended=function(){if(id===gItalianPlayId&&next)next()};
@@ -939,16 +938,15 @@ function gItalianPlay(t,slow,manual,sequence,recordedOnly,preferClip){
   var playing=a.play();
   if(playing&&playing.catch)playing.catch(function(err){
     if(id!==gItalianPlayId||(err&&err.name==="AbortError"))return;
-    if(err&&err.name==="NotAllowedError"&&!manual){a.onerror();return} // The device voice may still be available.
     a.onerror();
   });
 }
 function say(t,slow,manual){
   if(gAudioKey(t))gItalianPlay(t,!!slow,!!manual);
 }
-// Exact recordings take priority. Only a local Italian voice may fill a gap.
+// Built-in phrases use recordings only. Custom text can use an installed voice through say().
 function gPlayCoursePhrase(t,slow,manual){
-  if(gAudioKey(t||""))gItalianPlay(t,!!slow,!!manual,null,false,true);
+  if(gAudioKey(t||""))gItalianPlay(t,!!slow,!!manual,null,true);
 }
 function gReplayBuiltPhrase(slow){
   if(view!=="game"||!P||P.t!=="sent"||P.res===null||P.i>=P.q.length)return;
@@ -957,8 +955,8 @@ function gReplayBuiltPhrase(slow){
 function gSayLessonWords(){
   var terms=L().words.map(function(x){return x.it}).filter(function(t){return !!gAudioKey(t)});
   if(!terms.length)return;
-  var joined=terms.join(". "),catalog=window.ITALIANO_AUDIO_CATALOG;
-  if(catalog&&Object.prototype.hasOwnProperty.call(catalog,gAudioKey(joined)))say(joined,false,true);
+  var joined=terms.join(". ");
+  if(gAudioUrl(joined))say(joined,false,true);
   else gItalianPlay(terms[0],false,true,terms.slice(1));
 }
 
@@ -3833,7 +3831,7 @@ function gSceneItInfo(r,role,text){
   var rows=r&&gSceneItLesson(r.id), row=rows&&r.indices&&rows[r.indices[r.index]], m=row&&Object.prototype.hasOwnProperty.call(row,role)&&row[role];
   if(!m||typeof m.file!=="string"||!/^it-[a-z0-9._-]+\.mp3$/.test(m.file)||m.file.includes("..")||
     !Number.isFinite(m.start)||m.start<0||!Number.isFinite(m.duration)||m.duration<=0.05||m.duration>25||
-    typeof m.key!=="string"||m.key!==gAudioKey(text||"")||!m.key||!["Sara","Nicola","sara","nicola"].includes(m.voice))return null;
+    typeof m.key!=="string"||m.key!==gAudioKey(text||"")||!m.key||!["Nicola","nicola"].includes(m.voice))return null;
   return m;
 }
 function gSceneItKey(m){return [m.file,m.start,m.duration].join("|");}
@@ -3926,7 +3924,6 @@ function gSceneItPlay(r,m,text,manual){
   function current(){return gSceneItActive===x&&gLessonSceneRun===x.r&&x.r.index===x.index&&view==="sceneStudio";}
   function fail(error){
     if(!current())return;gSceneItStop();
-    if(gAudioUrl(text)||gPreferredLocalItalian()){gPlayCoursePhrase(text,false,manual);return;}
     if(manual)toast(error&&error.name==="NotAllowedError"?"Нажми «Послушать» ещё раз, чтобы включить запись.":"Не удалось загрузить запись. Нажми «Послушать» ещё раз.");
   }
   function play(blob){
@@ -3935,7 +3932,7 @@ function gSceneItPlay(r,m,text,manual){
     var a=gSceneItGetPlayer();x.a=a;x.url=URL.createObjectURL(blob);
     function pace(){
       if(!current())return;
-      var rate=gSpeechPace==="calm"?.84:gSpeechPace==="natural"?1:.94;
+      var rate=gSpeechRate(text,false,m.duration);
       if("preservesPitch" in a)a.preservesPitch=true;
       if("webkitPreservesPitch" in a)a.webkitPreservesPitch=true;
       a.defaultPlaybackRate=rate;a.playbackRate=rate;
@@ -3970,9 +3967,9 @@ function gSceneText(t){return typeof t==="string"?t.trim():"";}
 function gSceneReplay(text,manual,role){
   if(!text)return;
   var r=gLessonSceneRun,m=role&&gSceneItInfo(r,role,text);
-  if(!m&&!gAudioUrl(text)&&!gPreferredLocalItalian()&&!manual)return;
+  if(!m&&!gAudioUrl(text)&&!manual)return;
   if(r&&r.narrationPlaying){gSceneNarrationStop();r.narrationPlaying=false;r.introLocked=false;}
-  if(m&&gSceneItPlay(r,m,text,!!manual))return;
+  if(m){gSceneItPlay(r,m,text,!!manual);return;}
   gPlayCoursePhrase(text,false,!!manual);
 }
 var gSceneSettingNames={home:"Дом",street:"Город",cafe:"Кафе",shop:"Магазин",station:"Вокзал",school:"Учёба",office:"Работа",park:"Парк",clinic:"Поликлиника",travel:"Поездка",culture:"Культура",library:"Библиотека",museum:"Музей",theatre:"Театр",cinema:"Кино",sports:"Спорт",airport:"Аэропорт",hotel:"Отель",market:"Рынок",public:"Городские службы",civic:"Городские службы",seaside:"У моря",nature:"Природа",workshop:"Мастерская",community:"Местное сообщество",phone:"Звонок",online:"Онлайн",concert:"Концерт"};
@@ -4241,11 +4238,7 @@ function gSceneAnswers(r){var q=gSceneTurn(r),e=gSceneTileExercise(r);return [q.
 function gSceneBtn(text,act,cl,attrs){return '<button type="button" class="'+(cl||'')+'" data-gsc="'+act+'" '+(act==="check"?' data-haptic="verdict" ':'')+(attrs||'')+'>'+esc(text)+'</button>';}
 function gSceneAudioBtn(text,act,label){
   var r=gLessonSceneRun,role=act==="soundNext"&&r&&r.turn?(gSceneTurn(r).voiceRole||"turn"+r.turn):gSceneItRoles[act];
-  var pilot=role&&r&&gSceneItLesson(r.id),available=pilot?gSceneItInfo(r,role,text):text&&gAudioUrl(text);
-  if(available)return gSceneBtn(label,act,"g-sc-audio");
-  // Keep the distinction between the dedicated actor and a course recording.
-  if(pilot&&text&&gAudioUrl(text))return gSceneBtn("▷ Запись курса","course:"+act,"g-sc-audio");
-  if(text&&gPreferredLocalItalian())return gSceneBtn("▷ Голос устройства",act,"g-sc-audio");
+  if((role&&gSceneItInfo(r,role,text))||(text&&gAudioUrl(text)))return gSceneBtn(label,act,"g-sc-audio");
   return text?'<span class="mut g-sc-audio-missing">Запись пока недоступна</span>':"";
 
 }
@@ -4362,7 +4355,7 @@ function gSceneVerdict(){
   if(!t.trim())return;
   var result=gSceneGrade(t,gSceneAnswers(r)),ok=result.kind==="ok";
   r.attemptSerial=(r.attemptSerial||0)+1;
-  r.last=r.mode==="tiles"&&result.matched?result.matched:t;
+  r.last=result.matched||t;
   if(!ok){
     // Leave the active turn, selected tiles, draft, bank and history intact.
     r.feedback=result.kind;r.assisted=true;r.cardIndependent=false;
@@ -4782,16 +4775,6 @@ var prior=render;render=function(){var value=prior.apply(this,arguments);if(view
 })();
 var italianVisualPriorRender=render;render=function(){var answer=italianVisualPriorRender.apply(this,arguments);if(window.gItalianoVisual)window.gItalianoVisual.applyView(app,view,typeof P!=="undefined"&&P?P.t:"");if(window.gItalianoMotion){var run=view==="game"?P:view==="study"?S:null;if(run){window.gItalianoMotion.progress(app,run);window.gItalianoMotion.recap(app,run);}}if(window.gItalianoRewards){var grvRun=view==="game"?P:view==="study"?S:null;if(grvRun)window.gItalianoRewards.decorate(app,grvRun,{micioOff:D.micioOff});}return answer;};
 if(window.gItalianoSceneStudy)window.gItalianoSceneStudy.install();
-// A final full stop or exclamation mark need not hide a matching word recording.
-// Keep questions distinct so declarative intonation never replaces a question.
-var exactAudio=gAudioUrl;
-gAudioUrl=function(text){
-  var original=exactAudio(text)||(/[.!]$/.test(text)&&gSentenceTokens(text).length===1?exactAudio(text.slice(0,-1)):null);
-  if(original)return original;
-  var pack=window.ITALIANO_STEPS_AUDIO,idx=pack&&pack[gAudioKey(text)];
-  return Number.isInteger(idx)?"/api/audio/abc2712ef001-"+idx+".mp3":null;
-};
-gPreferredLocalItalian();
 gInsightsInstall();
 load(function(){
   gSeedBook();
