@@ -1,0 +1,9 @@
+# A1 source order: batch 4 (lessons 9–16)
+
+Adds prerequisites for 8 existing lessons, 48 original scenes, 144 canonical replies and 174 original accepted variants: present-tense verbs, irregular modals, frequency and daily routine, preferences, shopping/payment, restaurant, directions, and transport.
+
+Each scene has exact original cue/answer/variant anchors, contextual Russian translations, productive grammatical guidance and lexical senses. All 734 prior A1 concepts are reused by reference; 164 additional concepts include 36 grammar rules. Homographs such as parte (side versus departure), le (her versus them), carta (payment versus paper), giallo (detective versus color) and giro (I turn) are explicitly distinguished. Exact source lexical evidence counts independently of grammar; no profile field is modified, and a user-defined mismatched gloss is not treated as known.
+
+All 144 beginner banks contain a recorded reviewed contrast that the original grader rejects and that is not part of any accepted variant. Unused unknown distractors cannot block fully ready free recall. Existing audio/image catalogs, lesson and scene IDs and saved-data functions are unchanged. Only the script selector and existing explanation grouping are extended. No new audio or media dependency.
+
+Automated tests: 62 passed; one optional browser case skipped for unavailable Playwright Chromium. Actual app handlers complete guided and fully prepared independent three-turn scenes, with exact fixture state preserved. A genuine 390px mobile cloud guest preview completed the payment scene: wrong cash tile rejected, card corrected, PIN and receipt replies accepted, final supported-three-response summary. A focused revision separately corrected yes/no question grammar and lo scontrino as an article. No public deployment or real user account access.
