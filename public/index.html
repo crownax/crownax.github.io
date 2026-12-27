@@ -507,6 +507,7 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 <script src="/italiano-a0-prereqs.js"></script>
 <script src="/italiano-a1-prereqs.js"></script>
 <script src="/italiano-a1-batch2.js"></script>
+<script src="/italiano-a1-batch3.js"></script>
 <script src="/italiano-number-ruler.js"></script>
 <script src="/italiano-scenes-2da9514abb.js"></script>
 <script src="/italiano-dialogue-v4-b2447a63f2.js"></script>
@@ -4227,7 +4228,7 @@ function gSceneOpenCard(gesture){
   r.model=sc;r.dialogue=plan.dialogue;r.isFullDialogue=plan.full;r.turn=0;r.history=[];
   r.a0Prepared=r.a0Prepared||new Set();
   // Reuse the established semantic-preview route; A0 remains the first registry.
-  r.a0Registry=window.ItalianoA0&&window.ItalianoA0.hasLesson(r.id)?window.ItalianoA0:window.ItalianoA1&&window.ItalianoA1.hasLesson(r.id)?window.ItalianoA1:window.ItalianoA1B2&&window.ItalianoA1B2.hasLesson(r.id)?window.ItalianoA1B2:null;
+  r.a0Registry=window.ItalianoA0&&window.ItalianoA0.hasLesson(r.id)?window.ItalianoA0:window.ItalianoA1&&window.ItalianoA1.hasLesson(r.id)?window.ItalianoA1:window.ItalianoA1B2&&window.ItalianoA1B2.hasLesson(r.id)?window.ItalianoA1B2:window.ItalianoA1B3&&window.ItalianoA1B3.hasLesson(r.id)?window.ItalianoA1B3:null;
   r.a0Enabled=!!(r.a0Registry&&plan.full&&r.dialogue.every(function(turn,index){
     return !!r.a0Registry.prepare({id:r.id,slot:r.indices[ix],index:index,turn:turn,state:D,prepared:r.a0Prepared});
   }));
@@ -4291,7 +4292,7 @@ function gSceneA0Preview(r,turn){
   var h='<section class="glass g-a0-preview" aria-labelledby="g-a0-title"><div class="g-sc-eyebrow">РАЗБОР · '+(r.turn+1)+' ИЗ '+r.dialogue.length+'</div><h2 id="g-a0-title">Сначала разберём ответ</h2><p class="mut">Новые выражения объяснены здесь. Это знакомство, а не проверка.</p>';
   if(turn.cue)h+='<div class="g-a0-model glass-sm"><small>СОБЕСЕДНИК</small><b lang="it">'+esc(turn.cue)+'</b><p>'+esc(turn.cueRu||'')+'</p>'+gSceneAudioBtn(turn.cue,r.turn?"soundNext":"soundCue","▷ Послушать")+'</div>';
   h+='<p>'+esc(turn.prompt)+'</p>';
-  if(r.a0Registry===window.ItalianoA1||r.a0Registry===window.ItalianoA1B2){
+  if(r.a0Registry===window.ItalianoA1||r.a0Registry===window.ItalianoA1B2||r.a0Registry===window.ItalianoA1B3){
     function rows(group){return '<ul>'+group.map(function(c){return '<li><b lang="it">'+esc(c.it)+'</b> · '+esc(c.ru)+(c.explain?'<small>'+esc(c.explain)+'</small>':"")+'</li>';}).join('')+'</ul>';}
     var rules=a.pending.filter(function(c){return c.kind==="grammar"}),words=a.pending.filter(function(c){return c.kind!=="grammar"});
     if(rules.length)h+='<h3 class="g-sc-eyebrow">Как строится фраза</h3>'+rows(rules);
