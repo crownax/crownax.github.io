@@ -2490,9 +2490,9 @@ function gRestorePanel(){
     button.disabled=true;status.textContent="Проверяю код…";
     try{
       var receipt=await gFriendApi("restore-day",{code:field.value});
-      if(!tg||session!==tg.initData||receipt.day!=="2026-12-26"||!gApplyPracticeDays(state,account,receipt.accountId,receipt.days||[receipt.day]))throw Error("Аккаунт изменился. Введи тот же код в исходном аккаунте.");
+      if(!tg||session!==tg.initData||!["2026-12-25","2026-12-26"].includes(receipt.day)||!gApplyPracticeDays(state,account,receipt.accountId,receipt.days||[receipt.day]))throw Error("Аккаунт изменился. Введи тот же код в исходном аккаунте.");
       field.value="";
-      if(view==="profile"){go("home");toast("26 декабря засчитано 🔥 Серия: "+D.streak);}
+      if(view==="profile"){go("home");toast(receipt.day.slice(-2)+" декабря засчитано 🔥 Серия: "+D.streak);}
     }catch(e){status.textContent=e.message||"Не удалось восстановить день. Повтори ввод.";button.disabled=false;}
   };
   var heading=app.querySelector("h1");if(heading)heading.after(box);else app.prepend(box);

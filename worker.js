@@ -113,7 +113,7 @@ function activityDay(req,now=Date.now()){
   return new Date(now+minutes*60000).toISOString().slice(0,10);
 }
 
-// A single support voucher. Only its digest is published. Bind it atomically
+// Each support voucher has a fixed date. Only its digest is published. Bind it atomically
 // to the authenticated claimant and permit safe retries by the same account.
 async function practiceDays(db,user){
   const rows=await db.prepare("SELECT day FROM activity WHERE user_id=? AND exercises>0 ORDER BY day DESC LIMIT 367").bind(user).all();
@@ -124,8 +124,11 @@ async function restorePracticeDay(db,user,code){
   if(!/^[a-f0-9]{24}$/.test(value))return json({error:"Проверь код восстановления"},400);
   const bytes=await crypto.subtle.digest("SHA-256",enc.encode(value));
   const digest=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
-  if(digest!=="c4313380020f2cbe92cbf9f590b69eabf7a746ec69365b35261e1f0a43d940cc")return json({error:"Код не подходит"},403);
-  const day="2026-12-26";
+  const day={
+    "3283d400abcf0a91a2d5263b054c396023b7b26b191c68ff2873d542c7e0aed5":"2026-12-25",
+    "c4313380020f2cbe92cbf9f590b69eabf7a746ec69365b35261e1f0a43d940cc":"2026-12-26"
+  }[digest];
+  if(!day)return json({error:"Код не подходит"},403);
   await db.prepare("CREATE TABLE IF NOT EXISTS practice_restores(voucher TEXT PRIMARY KEY,user_id TEXT NOT NULL,day TEXT NOT NULL)").run();
   const results=await db.batch([
     db.prepare("INSERT OR IGNORE INTO practice_restores(voucher,user_id,day) VALUES(?,?,?)").bind(digest,user,day),
