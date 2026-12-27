@@ -107,6 +107,29 @@ async function avatarPresetApi(req,url,db,account){
   await db.prepare("INSERT INTO stickers(user_id,image) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET image=excluded.image").bind(account,presetPrefix+id).run();
   return json({image:asset.image,presetId:id});
 }
+function activityDay(req,now=Date.now()){
+  const offset=Number(req.headers.get("X-Local-Offset"));
+  const minutes=Number.isInteger(offset)&&offset>=-720&&offset<=840?offset:0;
+  return new Date(now+minutes*60000).toISOString().slice(0,10);
+}
+
+// A single support voucher. Only its digest is published. Bind it atomically
+// to the authenticated claimant and permit safe retries by the same account.
+async function restorePracticeDay(db,user,code){
+  const value=String(code||"").replace(/[\s-]/g,"").toLowerCase();
+  if(!/^[a-f0-9]{24}$/.test(value))return json({error:"Проверь код восстановления"},400);
+  const bytes=await crypto.subtle.digest("SHA-256",enc.encode(value));
+  const digest=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,"0")).join("");
+  if(digest!=="c4313380020f2cbe92cbf9f590b69eabf7a746ec69365b35261e1f0a43d940cc")return json({error:"Код не подходит"},403);
+  const day="2026-12-26";
+  await db.prepare("CREATE TABLE IF NOT EXISTS practice_restores(voucher TEXT PRIMARY KEY,user_id TEXT NOT NULL,day TEXT NOT NULL)").run();
+  const results=await db.batch([
+    db.prepare("INSERT OR IGNORE INTO practice_restores(voucher,user_id,day) VALUES(?,?,?)").bind(digest,user,day),
+    db.prepare("INSERT INTO activity(user_id,day,exercises,words) SELECT user_id,day,1,0 FROM practice_restores WHERE voucher=? AND user_id=? ON CONFLICT(user_id,day) DO UPDATE SET exercises=MAX(exercises,1) RETURNING day").bind(digest,user)
+  ]);
+  if(!results[1].results?.length)return json({error:"Код уже привязан к другому аккаунту"},409);
+  return json({day,accountId:user});
+}
 function friendStreak(activeDays,today){
   let history;
   try{history=new Set(JSON.parse(activeDays||"[]"))}catch{return 0}
@@ -133,13 +156,14 @@ await db.prepare("CREATE TABLE IF NOT EXISTS stickers(user_id TEXT PRIMARY KEY,i
 }
 if(url.pathname==="/api/sticker"){if(req.method==="GET"){return json(await stickerForAccount(db,u.id))}if(req.method==="POST"){if(Number(req.headers.get("content-length"))>230000)return json({error:"Слишком большое изображение"},413);const raw=await req.text();if(raw.length>230000)return json({error:"Слишком большое изображение"},413);const b=JSON.parse(raw);if(b.image===null){await db.prepare("DELETE FROM stickers WHERE user_id=?").bind(u.id).run();return json({ok:true})}if(typeof b.image!=="string"||b.image.length>220000||!/^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(b.image))return json({error:"Неверный формат стикера"},400);await db.prepare("INSERT INTO stickers(user_id,image) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET image=excluded.image").bind(u.id,b.image).run();return json({ok:true})}return json({error:"Метод не поддерживается"},405)}
 if(url.pathname==="/api/avatar"){if(req.method==="GET"){const a=await db.prepare("SELECT appearance FROM avatars WHERE user_id=?").bind(u.id).first();return json({avatar:a?cleanAvatar(JSON.parse(a.appearance)):null})}if(req.method==="POST"){const a=cleanAvatar(await req.json());await db.prepare("INSERT INTO avatars(user_id,appearance) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET appearance=excluded.appearance").bind(u.id,JSON.stringify(a)).run();return json({avatar:a})}return json({error:"Метод не поддерживается"},405)}
-if(req.method==="GET"&&url.pathname==="/api/friends"){const day=new Date().toISOString().slice(0,10);const cutoff=new Date(Date.parse(day+"T00:00:00Z")-366*86400000).toISOString().slice(0,10);const q=await db.prepare("SELECT u.id,u.name,COALESCE(a.exercises,0) exercises,COALESCE(a.words,0) words,v.appearance,CASE WHEN st.user_id IS NULL THEN 0 ELSE 1 END has_sticker,(SELECT json_group_array(hist.day) FROM activity hist WHERE hist.user_id=u.id AND hist.exercises>0 AND hist.day>=? AND hist.day<=?) active_days FROM users u LEFT JOIN stickers st ON st.user_id=u.id LEFT JOIN avatars v ON v.user_id=u.id LEFT JOIN activity a ON a.user_id=u.id AND a.day=? WHERE u.id=? OR u.id IN (SELECT CASE WHEN a_id=? THEN b_id ELSE a_id END FROM friends WHERE a_id=? OR b_id=?) ORDER BY words DESC,exercises DESC,u.name").bind(cutoff,day,day,u.id,u.id,u.id,u.id).all();return json({me:u.id,day,people:q.results.map(({appearance,active_days,...p})=>({...p,streak:friendStreak(active_days,day),avatar:appearance?cleanAvatar(JSON.parse(appearance)):null})),goal:20})}
+if(req.method==="GET"&&url.pathname==="/api/friends"){const day=activityDay(req);const cutoff=new Date(Date.parse(day+"T00:00:00Z")-366*86400000).toISOString().slice(0,10);const q=await db.prepare("SELECT u.id,u.name,COALESCE(a.exercises,0) exercises,COALESCE(a.words,0) words,v.appearance,CASE WHEN st.user_id IS NULL THEN 0 ELSE 1 END has_sticker,(SELECT json_group_array(hist.day) FROM activity hist WHERE hist.user_id=u.id AND hist.exercises>0 AND hist.day>=? AND hist.day<=?) active_days FROM users u LEFT JOIN stickers st ON st.user_id=u.id LEFT JOIN avatars v ON v.user_id=u.id LEFT JOIN activity a ON a.user_id=u.id AND a.day=? WHERE u.id=? OR u.id IN (SELECT CASE WHEN a_id=? THEN b_id ELSE a_id END FROM friends WHERE a_id=? OR b_id=?) ORDER BY words DESC,exercises DESC,u.name").bind(cutoff,day,day,u.id,u.id,u.id,u.id).all();return json({me:u.id,day,people:q.results.map(({appearance,active_days,...p})=>({...p,streak:friendStreak(active_days,day),avatar:appearance?cleanAvatar(JSON.parse(appearance)):null})),goal:20})}
 if(req.method==="GET"&&url.pathname==="/api/sticker-image"){const target=url.searchParams.get("id")||"";const pair=[u.id,target].sort();if(target!==u.id&&!await db.prepare("SELECT 1 FROM friends WHERE a_id=? AND b_id=?").bind(...pair).first())return json({error:"Нет доступа"},403);const sticker=await stickerForAccount(db,target);return json({image:sticker.image})}
 if(req.method!=="POST")return json({error:"Метод не поддерживается"},405);
 if(url.pathname==="/api/invite"){const bytes=crypto.getRandomValues(new Uint8Array(12));const code=Array.from(bytes,x=>x.toString(16).padStart(2,"0")).join("");await db.prepare("INSERT INTO invites(code,owner,expires) VALUES(?,?,?)").bind(code,u.id,Date.now()+86400000).run();return json({code})}
 const b=await req.json();
+if(url.pathname==="/api/restore-day")return await restorePracticeDay(db,u.id,b.code);
 if(url.pathname==="/api/accept"){const code=String(b.code||"").trim().toLowerCase();if(!/^[a-f0-9]{24}$/.test(code))return json({error:"Неверный код"},400);const claim=await db.prepare("UPDATE invites SET used_by=? WHERE code=? AND owner<>? AND expires>? AND used_by IS NULL RETURNING owner").bind(u.id,code,u.id,Date.now()).first();if(!claim)return json({error:"Код уже использован или истёк"},400);const pair=[u.id,claim.owner].sort();await db.prepare("INSERT OR IGNORE INTO friends(a_id,b_id) VALUES(?,?)").bind(...pair).run();return json({ok:true})}
 if(url.pathname==="/api/remove"){const other=String(b.id||"");const pair=[u.id,other].sort();await db.prepare("DELETE FROM friends WHERE a_id=? AND b_id=?").bind(...pair).run();return json({ok:true})}
-if(url.pathname==="/api/activity"){const day=new Date().toISOString().slice(0,10);const clamp=(v,max)=>Math.max(0,Math.min(max,Math.floor(Number(v)||0)));await db.prepare("INSERT INTO activity(user_id,day,exercises,words) VALUES(?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET exercises=MAX(exercises,excluded.exercises),words=MAX(words,excluded.words)").bind(u.id,day,clamp(b.exercises,100),clamp(b.words,10000)).run();return json({ok:true})}
+if(url.pathname==="/api/activity"){const day=activityDay(req);const clamp=(v,max)=>Math.max(0,Math.min(max,Math.floor(Number(v)||0)));await db.prepare("INSERT INTO activity(user_id,day,exercises,words) VALUES(?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET exercises=MAX(exercises,excluded.exercises),words=MAX(words,excluded.words)").bind(u.id,day,clamp(b.exercises,100),clamp(b.words,10000)).run();return json({ok:true})}
 return json({error:"Не найдено"},404)
 }catch(e){return json({error:"Ошибка сервера друзей. Проверь настройки базы данных."},500)}}};
