@@ -1,3 +1,4 @@
+import {stepsClips} from "./steps-audio.js";
 import { audioVersion, audioClips } from "./audio-catalog.js";
 
 function rangePart(header, size) {
@@ -33,12 +34,13 @@ export async function serveItalianAudio(req, env, url) {
     etag='"a1-treno-v1-'+train[1]+'"';
   } else {
     const key = /^\/api\/audio\/([a-f0-9]{12})-(\d{1,5})\.mp3$/.exec(url.pathname);
-    const clip = key && key[1] === audioVersion && audioClips[Number(key[2])];
+    const catalog = key && (key[1] === audioVersion ? audioClips : key[1] === "abc2712ef001" ? stepsClips : null);
+    const clip = catalog && catalog[Number(key[2])];
     if (!clip) return new Response(null, {status: 404});
     const [pack, clipOffset, clipLength] = clip;
     offset=clipOffset;
     length=clipLength;
-    assetPath="/audio/"+audioVersion+"-"+pack+".bin";
+    assetPath="/audio/"+key[1]+"-"+pack+".bin";
     etag='"'+key[1]+"-"+key[2]+'"';
   }
   const headers = new Headers({
