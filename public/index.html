@@ -492,10 +492,19 @@ button.g-token-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:no
 .it-model{border-left:3px solid #78a68b;margin:10px 0;overflow-wrap:anywhere}
 .it-model b{display:block;font-size:1.1rem;margin:5px 0}
 .g-sc-response .g-sc-tools,.g-sc-verdict .row{flex-wrap:wrap}
+/* A0 prerequisite preview: existing Giardino surfaces, no new theme. */
+.g-a0-preview{padding:16px;margin:12px 0;overflow-wrap:anywhere;min-width:0}
+.g-a0-preview h2{margin:0 0 8px}.g-a0-preview ul{padding:0;list-style:none;margin:8px 0}
+.g-a0-preview li{padding:9px 0;border-bottom:1px solid var(--glass-border)}
+.g-a0-preview li:last-child{border-bottom:0}.g-a0-preview li small{display:block;color:var(--mut);margin-top:4px}
+.g-a0-preview .g-sc-tools{display:flex;flex-wrap:wrap;gap:8px}.g-a0-preview button{min-height:44px}
+.g-a0-preview .g-sc-main{width:100%;margin-top:10px}.g-a0-model{padding:12px;margin:10px 0}
+.g-a0-model b{display:block;font-size:1.15rem}.g-a0-preview summary{margin:4px 0}
 </style>
 <script src="/audio/abc2712ef001.js"></script>
 <script src="/audio/20261227fea1.js"></script>
 <script src="/italiano-steps.js"></script>
+<script src="/italiano-a0-prereqs.js"></script>
 <script src="/italiano-number-ruler.js"></script>
 <script src="/italiano-scenes-2da9514abb.js"></script>
 <script src="/italiano-dialogue-v4-b2447a63f2.js"></script>
@@ -4034,6 +4043,7 @@ function gSceneTileShuffle(cards,r){
 }
 function gScenePreparePedagogy(r){
   r.pedagogy=null;r.pedagogyKey=null;r.pedagogyAssist=false;
+  if(r.a0Enabled)return; // A0 uses its explicit semantic contrast bank.
   var p=window.gItalianoDialoguePedagogy;
   if(!p||typeof window.gScenePreparedVocabulary!=="function")return;
   try{
@@ -4048,6 +4058,18 @@ function gScenePreparePedagogy(r){
   }catch(e){r.pedagogy=null;}
 }
 function gSceneInstallBank(r){
+  r.a0Turn=null;
+  if(r.a0Enabled){
+    var a0=window.ItalianoA0.prepare({id:r.id,slot:r.indices[r.index],index:r.turn,turn:gSceneTurn(r),state:D,prepared:r.a0Prepared,freeRecall:r.stage>1});
+    if(a0){
+      r.a0Turn=a0;r.bank=gSceneTileShuffle(a0.bank.slice(),r);
+      var actual=r.bank.filter(function(x){return x.kind==="answer";});
+      if(actual.length>1&&a0.bank.filter(function(x){return x.kind==="answer";}).every(function(x,i){return r.bank[i]&&gSceneClean(x.w)===gSceneClean(r.bank[i].w);}))r.bank.push(r.bank.shift());
+      return;
+    }
+    r.a0Enabled=false;
+    gScenePreparePedagogy(r);
+  }
   var spec=r.pedagogy&&r.pedagogy.turns[r.turn],p=window.gItalianoDialoguePedagogy;
   if(spec&&p){
     var key=r.index+":"+r.turn;
@@ -4201,6 +4223,10 @@ function gSceneOpenCard(gesture){
   clearTimeout(gSceneAutoTimer);gAudioStop();gSceneNarrationStop();
   var ix=r.index,plan=gScenePlan(r.id,r.indices[ix],r.cards[ix]),sc=plan.model;
   r.model=sc;r.dialogue=plan.dialogue;r.isFullDialogue=plan.full;r.turn=0;r.history=[];
+  r.a0Prepared=r.a0Prepared||new Set();
+  r.a0Enabled=!!(window.ItalianoA0&&window.ItalianoA0.hasLesson(r.id)&&plan.full&&r.dialogue.every(function(turn,index){
+    return !!window.ItalianoA0.prepare({id:r.id,slot:r.indices[ix],index:index,turn:turn,state:D,prepared:r.a0Prepared});
+  }));
   gScenePreparePedagogy(r);gSceneInstallBank(r);
   r.choices=[];r.cardIndependent=true;r.followUsed=false;r.skipFollow=false;r.cueTranslated=false;r.introLocked=false;r.narrationPlaying=false;
   r.guided=r.stage===1&&r.index===0&&r.independent===0;
@@ -4214,9 +4240,9 @@ function gSceneOpenCard(gesture){
   var started=false;
   function begin(realGesture){
     if(started||gLessonSceneRun!==r||r.index!==ix||view!=="sceneStudio")return;started=true;
-    var narrated=realGesture===true&&r.guided&&gSceneNarrationPlay(r,true);gScenePaint(true);if(!narrated)gSceneReplay(sc.cue,false,"cue");
+    var narrated=!r.a0Enabled&&realGesture===true&&r.guided&&gSceneNarrationPlay(r,true);gScenePaint(true);if(!narrated)gSceneReplay(sc.cue,false,"cue");
   }
-  if(typeof window.gSceneVocabularyGate==="function"&&window.gSceneVocabularyGate(r,begin,gesture===true))return;
+  if(!r.a0Enabled&&typeof window.gSceneVocabularyGate==="function"&&window.gSceneVocabularyGate(r,begin,gesture===true))return;
   begin(gesture===true);
 }
 function gSceneResetTurn(r){
@@ -4226,7 +4252,18 @@ function gSceneResetTurn(r){
   // Keep tiles for beginners. At higher stages start with recall when the bank gives away the answer.
   if(r.stage!==1&&r.mode==="tiles"&&r.pedagogy&&r.pedagogy.turns[r.turn]&&!r.pedagogy.turns[r.turn].distractors.length)r.mode="free";
   r.example=false;
-  ItalianoSteps.support(r);
+  if(!r.a0Turn)ItalianoSteps.support(r);
+  else if(!r.a0Turn.ready){
+    r.mode=r.bank.length?"tiles":"free";r.cueTranslated=true;
+    // Only the just-introduced turn is guided; do not score it as independent.
+    r.assisted=true;r.cardIndependent=false;
+  }else if(r.stage===1&&r.bank.length){
+    // Beginner tiles use the registry's known, reviewed bank, not legacy choices.
+    r.mode="tiles";
+  }
+  // At stages 2/3 a prepared turn keeps the original unassisted free-recall
+  // mode and optional cue translation; later turns in a partly guided scene
+  // can still earn independent turn credit, but not independent scene credit.
   gAudioWarm(r.dialogue.slice(r.turn,r.turn+2).flatMap(t=>[t.cue,t.answer]));
   r.shot=r.turn?"follow":"establish";
   if(r.cueTranslated&&gSceneText(gSceneTurn(r).cueRu))r.assisted=true;
@@ -4245,6 +4282,15 @@ function gSceneAudioBtn(text,act,label){
 function gSceneBubble(label,it,ru,act,extra){
   return '<div class="g-sc-bubble"><small>'+esc(label)+'</small>'+(it?'<p lang="it"><b>'+esc(it)+'</b></p>':'')+(ru?'<p class="mut">'+esc(ru)+'</p>':'')+gSceneAudioBtn(it,act,"▷ Послушать")+(extra||"")+'</div>';
 }
+function gSceneA0Preview(r,turn){
+  var a=r.a0Turn;
+  var h='<section class="glass g-a0-preview" aria-labelledby="g-a0-title"><div class="g-sc-eyebrow">РАЗБОР · '+(r.turn+1)+' ИЗ '+r.dialogue.length+'</div><h2 id="g-a0-title">Сначала разберём ответ</h2><p class="mut">Новые выражения объяснены здесь. Это знакомство, а не проверка.</p>';
+  if(turn.cue)h+='<div class="g-a0-model glass-sm"><small>СОБЕСЕДНИК</small><b lang="it">'+esc(turn.cue)+'</b><p>'+esc(turn.cueRu||'')+'</p>'+gSceneAudioBtn(turn.cue,r.turn?"soundNext":"soundCue","▷ Послушать")+'</div>';
+  h+='<p>'+esc(turn.prompt)+'</p><ul>'+a.pending.map(function(c){return '<li><b lang="it">'+esc(c.it)+'</b> · '+esc(c.ru)+'<small>'+esc(c.explain)+'</small></li>';}).join('')+'</ul>';
+  h+='<div class="g-a0-model glass-sm"><small>ОБРАЗЕЦ ОТВЕТА</small><b lang="it">'+esc(a.answer)+'</b><p>'+esc(a.translation)+'</p>'+(gAudioUrl(a.answer)?gSceneBtn("▷ Послушать ответ","a0Model","g-sc-audio"):"")+'</div>';
+  if(a.alternatives.length)h+='<details class="glass-sm"><summary>Допустимые варианты (не обязательны)</summary><p class="mut">Они тоже подойдут в этой ситуации. Сначала достаточно образца выше.</p>'+a.alternatives.map(function(v,i){return '<p lang="it">'+esc(v)+(gAudioUrl(v)?' '+gSceneBtn('▷','a0Alt:'+i,'g-sc-audio','aria-label="Послушать вариант '+(i+1)+'"'):"")+'</p>';}).join('')+'</details>';
+  return h+gSceneBtn("Понятно · попробовать","a0Begin","p g-sc-main")+'</section>';
+}
 function gScenePaint(focusTitle){
   var r=gLessonSceneRun;if(!r||view!=="sceneStudio")return;
   beforeIntroRenderNavHide();
@@ -4260,6 +4306,10 @@ function gScenePaint(focusTitle){
   var description=shot==="result"?gSceneOutcome(s)||picture:picture;
   if(art&&art.indexOf('data-iv-context-photo="true"')>=0)description="Место начала сцены: "+picture;
   if(art)h+='<div class="g-sc-art"'+(description?' role="img" aria-label="'+esc(description)+'"':'')+'>'+art+'</div>';
+  if(r.a0Turn&&!r.a0Turn.ready){
+    app.innerHTML=h+gSceneA0Preview(r,turn)+'</main>';
+    if(focusTitle){var previewTitle=app.querySelector(".g-sc-studio h1");if(previewTitle)previewTitle.focus({preventScroll:true});window.scrollTo(0,0);}return;
+  }
   if(!r.turn&&!(r.stage===1&&r.guided)&&orient)h+='<details class="g-sc-context"><summary>Контекст на русском</summary><p class="g-sc-caption">'+esc(orient)+'</p></details>';
   if(!r.turn&&(r.narrationPlaying||gSceneNarrationReady(r))){
     h+='<div class="g-sc-narration" aria-label="Вступление на русском">';
@@ -4350,7 +4400,7 @@ function gSceneFocusRetry(r){
   }catch(e){/* Non-interactive clients still show the feedback. */}
 }
 function gSceneVerdict(){
-  var r=gLessonSceneRun;if(!r||r.checked!==null)return;var q=r.model;
+  var r=gLessonSceneRun;if(!r||r.checked!==null||r.a0Turn&&!r.a0Turn.ready)return;var q=r.model;
   var t=r.mode==="free"||r.mode==="choice"?r.draft:r.picked.map(function(i){return r.bank[i].w}).join(" ");
   if(!t.trim())return;
   var result=gSceneGrade(t,gSceneAnswers(r)),ok=result.kind==="ok";
@@ -4438,6 +4488,19 @@ app.addEventListener("click",function(e){
   }
   if(a==="intro"&&!r.turn){if(gSceneNarrationPlay(r,false))gScenePaint(false);return;}
   if(r.introLocked)return;
+  if(r.a0Turn&&!r.a0Turn.ready){
+    if(a==="a0Begin"){
+      var acknowledged=window.ItalianoA0.acknowledge(r.a0Turn,r.a0Prepared);
+      r.a0Prepared=acknowledged.prepared;r.a0Turn.ready=acknowledged.ready;r.assisted=true;r.cardIndependent=false;
+      gAudioStop();gScenePaint(true);return;
+    }
+    if(a==="a0Model"){gPlayCoursePhrase(r.a0Turn.answer,false,true);return;}
+    if(a.startsWith("a0Alt:")){var alt=r.a0Turn.alternatives[Number(a.slice(6))];if(alt)gPlayCoursePhrase(alt,false,true);return;}
+    if(a==="soundCue"||a==="soundNext"){
+      var a0Cue=gSceneTurn(r);gSceneReplay(a0Cue.cue,true,a0Cue.voiceRole||(r.turn?"turn"+r.turn:"cue"));return;
+    }
+    return; // No answer, hint, or grading action is available before the preview.
+  }
   if(a==="translateCue"&&gSceneText(gSceneTurn(r).cueRu)){
     r.cueTranslated=!r.cueTranslated;if(r.cueTranslated){r.assisted=true;r.cardIndependent=false;}gScenePaint(false);var tr=app.querySelector('[data-gsc="translateCue"]');if(tr)tr.focus({preventScroll:true});return;
   }
