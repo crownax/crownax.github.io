@@ -79,6 +79,12 @@ chunk('la-porta','la porta','дверь','La — определённый арт
 chunk('chiusa','chiusa','закрыта','Признак женского рода относится к porta; форма согласуется с предметом.',6,['chunk.la-porta']);
 chunk('aperta','aperta','открыта','Женская форма для finestra (окна); здесь краткий ответ без повторения предмета.',6);
 chunk('sul-tavolo','sul tavolo','на столе','Su + il = sul; tavolo мужского рода. Готовая группа места.',6);
+// Four narrowly explained lexical contrasts for formerly answer-only A0
+// banks. They do not imply mastery of a later formal vocabulary lesson.
+chunk('tutti-contrast','tutti','все (мужской/смешанный род)','Tutti — все в мужском или смешанном роде; о сумках женского рода tutte.',0);
+chunk('acqua-contrast','acqua','вода','Короткое название воды в заказе напитка.',1);
+chunk('casa-place-contrast','casa','дом','В направлении a casa — домой, не в парк.',2);
+chunk('cono-contrast','cono','рожок','Мороженое можно подать в рожке, а не в стаканчике.',5);
 // Reviewed canonical target, Russian meaning, semantic prerequisite IDs. Each
 // row is one contextual reply; no generic token-to-lemma guessing is used.
 const T=(answer,translation,...requires)=>({answer,translation,requires});
@@ -180,7 +186,18 @@ function sourceKnown(id,state){const c=concepts[id],word=c?.course;if(!word||!Ar
   const lesson=state.lessons.find(l=>l.id===word.lesson);if(!lesson||!Array.isArray(lesson.words))return false;
   return lesson.words.some(w=>norm(w.it)===norm(word.it)&&String(w.ru)===word.ru&&(Number(w.lv)>0||!!state.introduced?.[String(w.it).normalize('NFC').toLowerCase()+'|'+String(w.ru)]));
 }
-function answerBank(spec,turn,id){
+// Only fills slots proven to have no prior curated contrast. Each tile is
+// attached to an already explained or explicitly contextual micro-concept.
+const reviewedFallback={
+ '9101/0/1':['te','chunk.con-te'], '9101/1/2':['Anna','chunk.con-anna'], '9101/5/1':['tutti','chunk.tutti-contrast'],
+ '9102/1/1':['uno','num.uno'], '9102/3/2':['acqua','chunk.acqua-contrast'], '9102/4/0':['caffè','chunk.un-caffe'],
+ '9103/2/2':['casa','chunk.casa-place-contrast'], '9103/5/0':['buonanotte','greet.buonanotte'], '9103/5/2':['presto','greet.apresto'],
+ '9104/3/1':['prima','chunk.la-prima'], '1/1/1':['cono','chunk.cono-contrast'], '1/3/1':['pizza','read.pizza'],
+ '9106/0/0':['sei','ess.2sg'], '9106/0/2':['finestra','chunk.alla-finestra'], '9106/1/0':['sono','ess.1sg'],
+ '9106/1/2':['due','num.due'], '9106/2/0':['studente','chunk.uno-studente'], '9106/3/0':['primo','chunk.primo-ingresso'],
+ '9106/3/1':['secondo','chunk.secondo-ingresso'], '9106/4/0':['siamo','ess.1pl'], '9106/4/2':['sono','ess.1sg'],
+ '9106/5/0':['aperta','chunk.aperta'], '9106/5/2':['finestra','chunk.alla-finestra']};
+function answerBank(spec,turn,id,slot,index){
   // Use same semantic family only, excluding every word of accepted variants
   // from distractors. Such variants remain accepted by the original grader.
   const source=String(turn.answer).split(/\s+/).map(w=>w.replace(/^[.,!?;:«»„“”"…]+|[.,!?;:«»„“”"…]+$/gu,'')).filter(Boolean);
@@ -194,13 +211,14 @@ function answerBank(spec,turn,id){
     if(c.family==='low'||c.family==='high')candidates.sort((a,b)=>Math.abs(+a.ru-+c.ru)-Math.abs(+b.ru-+c.ru));
     for(const v of candidates){if(selected>=max)break;if(bank.some(b=>norm(b.w)===norm(v.it)))continue;bank.push({w:v.it,kind:'distractor',concept:v.id});selected++;}
   }
+  if(!selected){const extra=reviewedFallback[id+'/'+slot+'/'+index];if(extra){const [w,concept]=extra,c=concepts[concept];if(c&&c.at<=at&&tokens(c.it).includes(norm(w))&&!acceptedTokens.has(norm(w))&&!bank.some(b=>norm(b.w)===norm(w)))bank.push({w,kind:'distractor',concept});}}
   return bank.map((b,i)=>({...b,i}));
 }
 function prepare({id,slot,index,turn,state,prepared=new Set(),freeRecall=false}){
   const spec=sourceSpec(id,slot,index,turn);if(!spec)return null;
   const known=prepared instanceof Set?prepared:new Set(),isKnown=c=>known.has(c)||sourceKnown(c,state);
   const canonical=closure(spec.requires),canonicalReady=canonical.every(isKnown);
-  let bank=answerBank(spec,turn,id);
+  let bank=answerBank(spec,turn,id,slot,index);
   // A mature learner must not be forced into preteach solely for distractors
   // that are unnecessary to free recall. Optional tiles use only known words.
   if(freeRecall&&canonicalReady)bank=bank.filter(b=>b.kind==='answer'||closure([b.concept]).every(isKnown)).map((b,i)=>({...b,i}));

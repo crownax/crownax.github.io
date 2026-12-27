@@ -219,7 +219,9 @@ un biglietto|билет
 solo andata|только в одну сторону
 andata e ritorno|туда и обратно
 il binario|путь, с которого отправляется поезд
-dal binario|с пути (о поезде)`;
+dal binario|с пути (о поезде)
+aperta|открыта|Женская форма aperto.
+amica|подруга|Женская форма amico.`;
 // Each authored row matches original slot order and meaning; alternatives stay native.
 // Format: exact canonical | translation | explicit productive/context skills.
 const reviewed={
@@ -389,6 +391,57 @@ function sourceSpec(id,slot,index,turn){const spec=data[id]?.[slot]?.[index];ret
 function validateGraph(){const errors=authorErrors.slice(),done=new Set(),pending=new Set();function visit(id){if(done.has(id))return;if(pending.has(id)){errors.push('cycle '+id);return;}const c=concepts[id];if(!c){errors.push('missing dependency '+id);return;}pending.add(id);for(const d of c.requires)visit(d);pending.delete(id);done.add(id);}for(const id of Object.keys(concepts))visit(id);return {errors};}
 function validate(plans){const errors=validateGraph().errors.slice(),seen=new Set();let scenes=0,turns=0,alternatives=0;for(const {id,slot,plan} of plans||[]){if(!hasLesson(id))continue;const key=id+'/'+slot;if(seen.has(key)){errors.push('duplicate scene '+key);continue;}seen.add(key);scenes++;if(plan.dialogue.length!==3){errors.push('wrong turn count '+key);continue;}plan.dialogue.forEach((t,index)=>{turns++;const spec=sourceSpec(id,slot,index,t);if(!spec){errors.push('source mismatch '+key+'/'+index);return;}alternatives+=(t.variants||[]).length;for(const c of spec.requires)if(!concepts[c])errors.push('unknown prerequisite '+c);});}for(const id of order)for(let slot=0;slot<6;slot++)if(!seen.has(id+'/'+slot))errors.push('missing scene '+id+'/'+slot);return {errors,scenes,turns,alternatives,concepts:Object.keys(concepts).length};}
 function sourceKnown(id,state){const c=concepts[id];return c?.kind==='lexical'&&c.courses.some(w=>state?.lessons?.find(l=>l.id===w.lesson)?.words?.some(x=>norm(x.it)===norm(w.it)&&x.ru===w.ru&&(Number(x.lv)>0||!!state.introduced?.[String(x.it).normalize('NFC').toLowerCase()+'|'+String(x.ru)])));}
+// Explicit contextual wrong alternatives, each row a source scene and each
+// cell one original reply. Source anchor is still checked before using it.
+const reviewedContrast={
+3:`Marco/Milano/no
+Milano/Marco/russo
+lei/lui/Laura
+io/Anna/solo
+Roma/Milano/Parma
+amico/lui/due`,
+2:`buonasera/sì/lì
+scusi/no/aperta
+buongiorno,buonanotte/corso/libro
+scusa/no/buonanotte
+grazie/sì/qui
+buonasera/no/oggi`,
+4:`quindici/tre/tre
+venti/trenta/quattro
+ventuno/quindici/cinque
+venti/trenta,quindici/ventotto
+trenta/due/dieci
+dieci/nove/quattro`,
+9204:`libro/due/libri
+penne/due/penna
+penna/due/Marco
+libro/Anna/garage
+libri/due/tre
+ho/lista/no`,
+9201:`nuova/nuovo/penna
+nuovo/no/Anna
+libro/Marco/tre
+amica/Anna/nuova
+nuova/nuovo/no
+nuova/tre/Marco`,
+9202:`russo/italiano/russo
+italiano/tre/due
+italiano/italiano/domani
+russo/italiano/tre
+russo/lì/russo
+russo/italiano/russo`,
+9203:`lavoro/Marco/russo
+russo/domani/farmacia
+studia/oggi/casa
+studiamo/oggi/domani
+lavora/studio/farmacia
+lavoro/russo/oggi`,
+9501:`ritorno/binario/Roma
+due/quattro/qui
+Parma/oggi/domani
+venti/Roma/quattro
+Bologna/libro/sì
+dieci/due/cinque`};
 function prepare({id,slot,index,turn,state,prepared=new Set(),freeRecall=false}){
  const spec=sourceSpec(id,slot,index,turn);if(!spec||authorErrors.length)return null;
  const known=prepared instanceof Set?prepared:new Set(),isKnown=c=>known.has(c)||sourceKnown(c,state);
@@ -396,10 +449,9 @@ function prepare({id,slot,index,turn,state,prepared=new Set(),freeRecall=false})
  const bank=String(turn.answer).split(/\s+/).map(w=>w.replace(/^[.,!?;:«»„“”"…]+|[.,!?;:«»„“”"…]+$/gu,'')).filter(Boolean).map((w,i)=>({w,i,kind:'answer'}));
  // Reviewed contrasts, never a random unfamiliar word. In mature free recall
  // unused unknown alternatives must not block a known canonical response.
- const contrast={"buonasera.":['buongiorno','buonanotte'],"scusi.":['scusa'],"prego.":['grazie'],"venti.":['trenta','quindici']};
- let extras=(id===9203&&slot===0&&index===2)?['russo']:(contrast[norm(turn.answer)]||[]);
+ const extras=reviewedContrast[id]?.split('\n')[slot]?.split('/')[index]?.split(',')||[];
  const accepted=new Set([turn.answer,...turn.variants||[]].flatMap(tokens));const taught=[];
- for(const w of extras){const c=lex[norm(w)];if(!c||accepted.has(norm(w))||freeRecall&&canonicalReady&&!isKnown(c))continue;taught.push(c);bank.push({w,i:bank.length,kind:'distractor',concept:c});}
+ for(const w of extras){const form=norm(w),c=lex[form];if(!c||tokens(form).length!==1||accepted.has(form)||bank.some(b=>norm(b.w)===form)||freeRecall&&canonicalReady&&!closure([c]).every(isKnown))continue;taught.push(c);bank.push({w,i:bank.length,kind:'distractor',concept:c});if(taught.length===2)break;}
  const required=closure(spec.requires.concat(taught)),pending=required.filter(c=>!isKnown(c)).map(c=>concepts[c]);
  return {id,slot,index,answer:turn.answer,translation:spec.translation,alternatives:(turn.variants||[]).slice(),required,pending,ready:pending.length===0,bank};
 }
